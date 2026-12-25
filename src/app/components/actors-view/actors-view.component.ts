@@ -32,7 +32,7 @@ import { Actor, Card } from '../../models/media.models';
                         [style]="isActorTagSelected(tag.id)
                           ? 'background: rgba(255,42,95,0.15); color: #ff2a5f; border: 1px solid rgba(255,42,95,0.3);'
                           : 'color: rgba(255,255,255,0.4); border: 1px solid transparent;'">
-                  #{{ tag.name }}
+                  {{ tag.name }}
                 </button>
                 @if (store.deleteMode()) {
                   <button (click)="store.toggleDeleteSelection('actorTag', tag.id, $event)"
@@ -166,7 +166,7 @@ import { Actor, Card } from '../../models/media.models';
                   @for (tag of actor.tags; track tag.id) {
                     <span class="px-2 py-0.5 rounded-full text-[11px]"
                           style="background:rgba(157,0,196,0.15); border:1px solid rgba(157,0,196,0.3); color:#d8b4fe;">
-                      #{{ tag.name }}
+                      {{ tag.name }}
                     </span>
                   }
                   @for (cat of getActorFilmCategories(actor.id); track cat.id) {

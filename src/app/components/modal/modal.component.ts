@@ -300,7 +300,7 @@ import { StoreService } from '../../services/store.service';
                   @for (tag of selectedModalTags(); track tag.id) {
                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs text-white"
                           style="background:linear-gradient(135deg,#ff2a5f,#9d00c4);">
-                      #{{ tag.name }}
+                      {{ tag.name }}
                       <button type="button" (click)="toggleTagSelection(tag.id)"
                               class="ml-0.5 cursor-pointer opacity-80 hover:opacity-100">×</button>
                     </span>
@@ -308,7 +308,7 @@ import { StoreService } from '../../services/store.service';
                   @for (name of pendingNewTags(); track name) {
                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs text-white"
                           style="background:linear-gradient(135deg,#ff2a5f,#9d00c4);">
-                      #{{ name }}
+                      {{ name }}
                       <button type="button" (click)="removePendingTag(name)"
                               class="ml-0.5 cursor-pointer opacity-80 hover:opacity-100">×</button>
                     </span>
@@ -325,7 +325,7 @@ import { StoreService } from '../../services/store.service';
                     </option>
                     @for (tag of unselectedModalTags(); track tag.id) {
                       <option [value]="tag.id" style="background:#141016; color:white;">
-                        #{{ tag.name }}
+                        {{ tag.name }}
                       </option>
                     }
                   </select>
@@ -354,7 +354,7 @@ import { StoreService } from '../../services/store.service';
                                 class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer"
                                 onmouseenter="this.style.background='rgba(157,0,196,0.2)';"
                                 onmouseleave="this.style.background='transparent';">
-                          <span>#{{ tag.name }}</span>
+                          <span>{{ tag.name }}</span>
                           <span class="text-[10px]" style="color:rgba(192,132,252,0.8);">Có sẵn · Chọn</span>
                         </button>
                       }
@@ -365,7 +365,7 @@ import { StoreService } from '../../services/store.service';
                                 style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);"
                                 onmouseenter="this.style.background='rgba(255,42,95,0.12)';"
                                 onmouseleave="this.style.background='transparent';">
-                          <span>+ Tạo mới "#{{ store.normalizeName(newTagInline) }}"</span>
+                          <span>+ Tạo mới "{{ store.normalizeName(newTagInline) }}"</span>
                           <span class="text-[10px] opacity-70">Enter</span>
                         </button>
                       }

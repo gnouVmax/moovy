@@ -90,7 +90,7 @@ import { Category } from '../../models/media.models';
                       : (isTagSuggested(tag.id)
                           ? 'background:rgba(157,0,196,0.16); border:1px solid rgba(157,0,196,0.35); color:#e9d5ff;'
                           : 'background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); color:rgba(255,255,255,0.35);')">
-              #{{ tag.name }}
+              {{ tag.name }}
             </button>
           }
         </div>
