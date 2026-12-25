@@ -69,9 +69,14 @@ import { ModalComponent } from '../modal/modal.component';
 
             <div class="h-5 w-px hidden md:block" style="background:rgba(255,255,255,0.1);"></div>
 
-            <div class="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-full max-w-[180px]"
+            <div class="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-full max-w-[210px]"
                  style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); color:rgba(255,255,255,0.65);">
-              <app-icon name="user" [size]="12" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
+              @if (auth.isLocalMode) {
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold flex-shrink-0"
+                      style="background:rgba(245,158,11,0.2); color:#fbbf24;">LOCAL</span>
+              } @else {
+                <app-icon name="user" [size]="12" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
+              }
               <span class="truncate">{{ auth.user()?.email }}</span>
             </div>
 

@@ -16,7 +16,7 @@ import {
 } from '../models/media.models';
 import { SupabaseService } from './supabase.service';
 import { AuthService } from './auth.service';
-import { SUPABASE_CONFIG } from '../config/supabase.config';
+import { SUPABASE_CONFIG, isLocalTestMode } from '../config/supabase.config';
 
 interface DbCardImage {
   id: string;
@@ -118,6 +118,9 @@ export interface CardUpdatePayload {
 export class StoreService {
   private supabase = inject(SupabaseService).client;
   private auth = inject(AuthService);
+  private readonly isLocalMode = isLocalTestMode();
+  private readonly LOCAL_STORAGE_KEY = 'moovy_local_test_v1';
+  private localHydrated = false;
 
   // ── Core State ──────────────────────────────────────────────────────────────
   activeTab = signal<DashboardTab>('films');
@@ -377,6 +380,32 @@ export class StoreService {
       } else {
         this.resetState();
       }
+    });
+
+    if (this.isLocalMode) {
+      effect(() => {
+        const regions = this.regions();
+        const actors = this.actors();
+        const actorTags = this.actorTags();
+        if (!this.localHydrated) return;
+        try {
+          localStorage.setItem(
+            this.LOCAL_STORAGE_KEY,
+            JSON.stringify({ regions, actors, actorTags })
+          );
+        } catch {
+          // Ignore quota errors in local test mode
+        }
+      });
+    }
+  }
+
+  private fileToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
     });
   }
 
@@ -659,6 +688,7 @@ export class StoreService {
     }
 
     // 2. Background Supabase deletes in parallel batches
+    if (this.isLocalMode) return;
     try {
       const leafOps: PromiseLike<unknown>[] = [];
       if (storagePaths.size > 0) {
@@ -706,6 +736,33 @@ export class StoreService {
   async refreshData() {
     const user = this.auth.user();
     if (!user) return;
+
+    if (this.isLocalMode) {
+      this.localHydrated = false;
+      try {
+        const raw = localStorage.getItem(this.LOCAL_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          this.actorTags.set(parsed.actorTags ?? []);
+          this.actors.set(parsed.actors ?? []);
+          this.regions.set(parsed.regions ?? []);
+          if ((parsed.regions ?? []).length > 0 && !this.activeRegionId()) {
+            this.activeRegionId.set(parsed.regions[0].id);
+          }
+        } else {
+          this.actorTags.set([]);
+          this.actors.set([]);
+          this.regions.set([]);
+        }
+      } catch {
+        this.actorTags.set([]);
+        this.actors.set([]);
+        this.regions.set([]);
+      } finally {
+        this.localHydrated = true;
+      }
+      return;
+    }
 
     this.loading.set(true);
     this.errorMessage.set(null);
@@ -917,6 +974,7 @@ export class StoreService {
       },
     ]);
     this.activeRegionId.set(regionId);
+    if (this.isLocalMode) return;
 
     const { error: rErr } = await this.supabase
       .from('film_regions')
@@ -1042,6 +1100,7 @@ export class StoreService {
     this.actorTags.update((list) =>
       [...list, { id, name: clean }].sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     );
+    if (this.isLocalMode) return;
 
     const { error } = await this.supabase
       .from('film_actor_tags')
@@ -1080,6 +1139,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase
       .from('film_actor_tags')
       .update({ name: clean })
@@ -1108,6 +1168,7 @@ export class StoreService {
     this.regions.update((list) => [...list, { id, name: clean, categories: [] }]);
     this.activeRegionId.set(id);
     this.selectedCategoryIds.set([]);
+    if (this.isLocalMode) return;
 
     const { error } = await this.supabase
       .from('film_regions')
@@ -1134,6 +1195,7 @@ export class StoreService {
       )
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase
       .from('film_regions')
       .update({ name: clean })
@@ -1163,6 +1225,7 @@ export class StoreService {
       )
     );
     this.selectedCategoryIds.set([id]);
+    if (this.isLocalMode) return;
 
     const { error } = await this.supabase
       .from('film_categories')
@@ -1189,6 +1252,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase
       .from('film_categories')
       .update({ name: clean })
@@ -1217,18 +1281,22 @@ export class StoreService {
     let posterStoragePath: string | null = null;
 
     if (posterFile) {
-      const ext = posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-      posterStoragePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(posterStoragePath, posterFile, { cacheControl: '3600', upsert: false });
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
-        return;
+      if (this.isLocalMode) {
+        finalPosterUrl = await this.fileToDataUrl(posterFile);
+      } else {
+        const ext = posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
+        posterStoragePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .upload(posterStoragePath, posterFile, { cacheControl: '3600', upsert: false });
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
+          return;
+        }
+        finalPosterUrl = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(posterStoragePath).data.publicUrl;
       }
-      finalPosterUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(posterStoragePath).data.publicUrl;
     }
 
     const targetMeta = this.allCategories().find((c) => c.id === targetCatId);
@@ -1274,6 +1342,7 @@ export class StoreService {
     );
 
     // Background batched sync
+    if (this.isLocalMode) return;
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_cards').insert({
         id: cardId,
@@ -1357,19 +1426,24 @@ export class StoreService {
       .filter((p): p is string => !!p);
 
     if (payload.posterFile) {
-      const ext = payload.posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const storagePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, payload.posterFile, { cacheControl: '3600', upsert: false });
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
-        return;
+      if (this.isLocalMode) {
+        const url = await this.fileToDataUrl(payload.posterFile);
+        newPosterImg = { id: crypto.randomUUID(), url, storagePath: null };
+      } else {
+        const ext = payload.posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
+        const storagePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .upload(storagePath, payload.posterFile, { cacheControl: '3600', upsert: false });
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
+          return;
+        }
+        const url = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(storagePath).data.publicUrl;
+        newPosterImg = { id: crypto.randomUUID(), url, storagePath };
       }
-      const url = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
-      newPosterImg = { id: crypto.randomUUID(), url, storagePath };
       nextImages = [newPosterImg];
       posterChanged = true;
     } else if (payload.clearPoster) {
@@ -1447,6 +1521,7 @@ export class StoreService {
     );
 
     // Background parallel sync
+    if (this.isLocalMode) return;
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase
         .from('film_cards')
@@ -1536,19 +1611,23 @@ export class StoreService {
     let storagePath: string | null = null;
 
     if (payload.file) {
-      const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
+      if (this.isLocalMode) {
+        avatarUrl = await this.fileToDataUrl(payload.file);
+      } else {
+        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
+        storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
 
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-        return;
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
+          return;
+        }
+        avatarUrl = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(storagePath).data.publicUrl;
       }
-      avatarUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
     }
 
     const { resolvedTags, newRows: newTags } = this.prepareTagsOptimistically(
@@ -1573,6 +1652,7 @@ export class StoreService {
     this.actors.update((list) =>
       [...list, newActor].sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     );
+    if (this.isLocalMode) return;
 
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_actors').insert({
@@ -1619,24 +1699,29 @@ export class StoreService {
     let storagePath = existing?.storagePath ?? null;
 
     if (payload.file) {
-      if (existing?.storagePath) {
-        this.supabase.storage
+      if (this.isLocalMode) {
+        avatarUrl = await this.fileToDataUrl(payload.file);
+        storagePath = null;
+      } else {
+        if (existing?.storagePath) {
+          this.supabase.storage
+            .from(SUPABASE_CONFIG.storageBucket)
+            .remove([existing.storagePath]);
+        }
+        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
+        storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
           .from(SUPABASE_CONFIG.storageBucket)
-          .remove([existing.storagePath]);
-      }
-      const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
+          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
 
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-        return;
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
+          return;
+        }
+        avatarUrl = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(storagePath).data.publicUrl;
       }
-      avatarUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
     } else if (avatarUrl !== existing?.avatarUrl && existing?.storagePath) {
       this.supabase.storage
         .from(SUPABASE_CONFIG.storageBucket)
@@ -1679,6 +1764,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase
         .from('film_actors')
@@ -1737,6 +1823,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase.from('film_card_images').insert({
       id,
       user_id: user.id,
@@ -1751,22 +1838,28 @@ export class StoreService {
     const user = this.auth.user();
     if (!user) return;
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const fileName = `${crypto.randomUUID()}.${ext}`;
-    const storagePath = `${user.id}/${cardId}/${fileName}`;
+    let publicUrl = '';
+    let storagePath: string | null = null;
+    if (this.isLocalMode) {
+      publicUrl = await this.fileToDataUrl(file);
+    } else {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const fileName = `${crypto.randomUUID()}.${ext}`;
+      storagePath = `${user.id}/${cardId}/${fileName}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from(SUPABASE_CONFIG.storageBucket)
-      .upload(storagePath, file, { cacheControl: '3600', upsert: false });
+      const { error: uploadError } = await this.supabase.storage
+        .from(SUPABASE_CONFIG.storageBucket)
+        .upload(storagePath, file, { cacheControl: '3600', upsert: false });
 
-    if (uploadError) {
-      this.errorMessage.set(`Tải ảnh thất bại: ${uploadError.message}`);
-      return;
+      if (uploadError) {
+        this.errorMessage.set(`Tải ảnh thất bại: ${uploadError.message}`);
+        return;
+      }
+
+      publicUrl = this.supabase.storage
+        .from(SUPABASE_CONFIG.storageBucket)
+        .getPublicUrl(storagePath).data.publicUrl;
     }
-
-    const publicUrl = this.supabase.storage
-      .from(SUPABASE_CONFIG.storageBucket)
-      .getPublicUrl(storagePath).data.publicUrl;
 
     const id = crypto.randomUUID();
     const img: MediaImage = {
@@ -1788,6 +1881,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error: dbError } = await this.supabase.from('film_card_images').insert({
       id,
       user_id: user.id,
@@ -1819,6 +1913,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error: delErr } = await this.supabase
       .from('film_card_links')
       .delete()
@@ -1858,6 +1953,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase.from('film_card_links').insert({
       id,
       user_id: user.id,
@@ -1888,6 +1984,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase
       .from('film_card_links')
       .update({ label: cleanLabel, href: cleanHref })
@@ -1908,6 +2005,7 @@ export class StoreService {
       list.map((a) => (a.id !== actorId ? a : { ...a, images: [...a.images, img] }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase.from('film_actor_images').insert({
       id,
       user_id: user.id,
@@ -1922,21 +2020,27 @@ export class StoreService {
     const user = this.auth.user();
     if (!user) return;
 
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const storagePath = `${user.id}/actors/${actorId}/${crypto.randomUUID()}.${ext}`;
+    let publicUrl = '';
+    let storagePath: string | null = null;
+    if (this.isLocalMode) {
+      publicUrl = await this.fileToDataUrl(file);
+    } else {
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      storagePath = `${user.id}/actors/${actorId}/${crypto.randomUUID()}.${ext}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from(SUPABASE_CONFIG.storageBucket)
-      .upload(storagePath, file, { cacheControl: '3600', upsert: false });
+      const { error: uploadError } = await this.supabase.storage
+        .from(SUPABASE_CONFIG.storageBucket)
+        .upload(storagePath, file, { cacheControl: '3600', upsert: false });
 
-    if (uploadError) {
-      this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-      return;
+      if (uploadError) {
+        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
+        return;
+      }
+
+      publicUrl = this.supabase.storage
+        .from(SUPABASE_CONFIG.storageBucket)
+        .getPublicUrl(storagePath).data.publicUrl;
     }
-
-    const publicUrl = this.supabase.storage
-      .from(SUPABASE_CONFIG.storageBucket)
-      .getPublicUrl(storagePath).data.publicUrl;
 
     const id = crypto.randomUUID();
     const img: MediaImage = {
@@ -1950,6 +2054,7 @@ export class StoreService {
       list.map((a) => (a.id !== actorId ? a : { ...a, images: [...a.images, img] }))
     );
 
+    if (this.isLocalMode) return;
     const { error: dbError } = await this.supabase.from('film_actor_images').insert({
       id,
       user_id: user.id,
@@ -1977,19 +2082,23 @@ export class StoreService {
     if (!cleanTime && !finalImageUrl && !payload.file && !cleanNote) return;
 
     if (payload.file) {
-      const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'png';
-      storagePath = `${user.id}/${cardId}/moments/${crypto.randomUUID()}.${ext}`;
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
+      if (this.isLocalMode) {
+        finalImageUrl = await this.fileToDataUrl(payload.file);
+      } else {
+        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'png';
+        storagePath = `${user.id}/${cardId}/moments/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
 
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadError.message}`);
-        return;
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadError.message}`);
+          return;
+        }
+        finalImageUrl = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(storagePath).data.publicUrl;
       }
-      finalImageUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
     }
 
     const id = crypto.randomUUID();
@@ -2013,6 +2122,7 @@ export class StoreService {
       }))
     );
 
+    if (this.isLocalMode) return;
     const { error } = await this.supabase.from('film_card_moments').insert({
       id,
       user_id: user.id,

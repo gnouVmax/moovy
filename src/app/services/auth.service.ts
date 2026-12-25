@@ -1,6 +1,7 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
 import { User } from '@supabase/supabase-js';
 import { SupabaseService } from './supabase.service';
+import { isLocalTestMode } from '../config/supabase.config';
 
 export interface AuthResult {
   error?: string;
@@ -10,13 +11,31 @@ export interface AuthResult {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private supabase = inject(SupabaseService).client;
+  readonly isLocalMode = isLocalTestMode();
 
   user = signal<User | null>(null);
   loading = signal<boolean>(true);
   isAuthenticated = computed(() => this.user() !== null);
 
   constructor() {
-    this.initSession();
+    if (this.isLocalMode) {
+      this.user.set(this.makeLocalUser('local@moovy.test'));
+      this.loading.set(false);
+    } else {
+      this.initSession();
+    }
+  }
+
+  private makeLocalUser(email: string): User {
+    return {
+      id: 'local-test-user',
+      email,
+      aud: 'authenticated',
+      role: 'authenticated',
+      app_metadata: {},
+      user_metadata: {},
+      created_at: new Date().toISOString(),
+    } as User;
   }
 
   private async initSession() {
@@ -34,6 +53,11 @@ export class AuthService {
   }
 
   async signIn(email: string, password: string): Promise<AuthResult> {
+    if (this.isLocalMode) {
+      this.user.set(this.makeLocalUser(email.trim() || 'local@moovy.test'));
+      return {};
+    }
+
     const { data, error } = await this.supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
@@ -48,6 +72,11 @@ export class AuthService {
   }
 
   async signUp(email: string, password: string): Promise<AuthResult> {
+    if (this.isLocalMode) {
+      this.user.set(this.makeLocalUser(email.trim() || 'local@moovy.test'));
+      return {};
+    }
+
     const { data, error } = await this.supabase.auth.signUp({
       email: email.trim(),
       password,
@@ -69,7 +98,9 @@ export class AuthService {
   }
 
   async signOut(): Promise<void> {
-    await this.supabase.auth.signOut();
+    if (!this.isLocalMode) {
+      await this.supabase.auth.signOut();
+    }
     this.user.set(null);
   }
 
