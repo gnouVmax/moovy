@@ -147,7 +147,7 @@ import { Actor, Card } from '../../models/media.models';
                 @if (!store.deleteMode()) {
                   <button (click)="onEditActor(actor); $event.stopPropagation()"
                           title="Chỉnh sửa diễn viên"
-                          class="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
+                          class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
                           style="color: rgba(255,255,255,0.5);"
                           onmouseenter="this.style.background='rgba(255,255,255,0.1)'; this.style.color='white';"
                           onmouseleave="this.style.background='transparent'; this.style.color='rgba(255,255,255,0.5)';">

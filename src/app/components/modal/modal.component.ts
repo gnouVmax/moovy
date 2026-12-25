@@ -99,23 +99,33 @@ import { StoreService } from '../../services/store.service';
                        [(ngModel)]="cardFilmUrl" />
               </div>
 
-              <!-- Single Film Poster Image (URL or File) -->
-              <div class="flex flex-col gap-1.5">
+              <!-- Single Film Poster Image (URL + File + Paste Ctrl+V) -->
+              <div class="flex flex-col gap-1.5" (paste)="onCardPosterPaste($event)">
                 <label class="text-xs text-muted flex items-center justify-between">
-                  <span>Ảnh bìa phim <span style="opacity:0.6;">(1 ảnh, tùy chọn)</span></span>
+                  <span>Ảnh bìa phim <span style="opacity:0.6;">(URL, tải file hoặc Ctrl+V)</span></span>
                   @if (cardPosterUrl || cardPosterFile()) {
                     <button type="button" (click)="clearCardPoster()" class="text-[11px] underline cursor-pointer" style="color:#ff6b8f;">Xóa ảnh</button>
                   }
                 </label>
-                <input class="input-glass px-3.5 py-2 text-xs w-full"
-                       placeholder="Dán URL ảnh bìa (https://...)"
-                       [(ngModel)]="cardPosterUrl" />
                 <input type="file" #cardPosterInput accept="image/*" class="hidden" (change)="onCardPosterSelected($event)" />
-                <button type="button" (click)="cardPosterInput.click()"
-                        class="text-left px-3 py-2 rounded-xl text-xs btn-ghost flex items-center gap-2 cursor-pointer">
-                  <app-icon name="upload" [size]="13" style="color:#ff2a5f;"></app-icon>
-                  <span>{{ cardPosterFile() ? cardPosterFile()?.name : 'Hoặc tải 1 ảnh bìa từ máy tính' }}</span>
-                </button>
+                <div tabindex="0"
+                     (click)="cardPosterInput.click()"
+                     class="flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all"
+                     style="border:1.5px dashed rgba(255,42,95,0.3); background:rgba(255,42,95,0.03);">
+                  @if (cardPosterPreviewUrl() || cardPosterUrl) {
+                    <img [src]="cardPosterPreviewUrl() || cardPosterUrl" class="w-16 h-11 rounded-lg object-cover flex-shrink-0" />
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs text-white truncate">{{ cardPosterFile()?.name || 'Ảnh bìa hiện tại' }}</p>
+                      <p class="text-[10px] text-muted">Bấm đổi file hoặc nhấn Ctrl+V để dán ảnh mới</p>
+                    </div>
+                  } @else {
+                    <app-icon name="upload" [size]="16" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
+                    <p class="text-xs text-white/80">Chọn ảnh từ thiết bị hoặc nhấn Ctrl+V để dán</p>
+                  }
+                </div>
+                <input class="input-glass px-3.5 py-2 text-xs w-full"
+                       placeholder="Hoặc dán URL ảnh bìa (https://...)"
+                       [(ngModel)]="cardPosterUrl" />
               </div>
 
               @if (store.regions().length > 0) {
@@ -374,17 +384,32 @@ import { StoreService } from '../../services/store.service';
                 </div>
               </div>
 
-              <div class="flex flex-col gap-1.5">
-                <label class="text-xs text-muted">Ảnh đại diện (URL hoặc chọn file, tùy chọn)</label>
-                <input class="input-glass px-3.5 py-2 text-xs w-full"
-                       placeholder="https://..."
-                       [(ngModel)]="actorAvatarUrl" />
+              <div class="flex flex-col gap-1.5" (paste)="onActorAvatarPaste($event)">
+                <label class="text-xs text-muted flex items-center justify-between">
+                  <span>Ảnh đại diện <span style="opacity:0.6;">(URL, tải file hoặc Ctrl+V)</span></span>
+                  @if (actorAvatarUrl || actorFile()) {
+                    <button type="button" (click)="clearActorAvatar()" class="text-[11px] underline cursor-pointer" style="color:#ff6b8f;">Xóa ảnh</button>
+                  }
+                </label>
                 <input type="file" #actorFileInput accept="image/*" class="hidden" (change)="onActorFileSelected($event)" />
-                <button type="button" (click)="actorFileInput.click()"
-                        class="text-left px-3 py-2 rounded-xl text-xs btn-ghost flex items-center gap-2">
-                  <app-icon name="upload" [size]="13" style="color:#ff2a5f;"></app-icon>
-                  <span>{{ actorFile() ? actorFile()?.name : 'Hoặc tải ảnh từ máy tính' }}</span>
-                </button>
+                <div tabindex="0"
+                     (click)="actorFileInput.click()"
+                     class="flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-all"
+                     style="border:1.5px dashed rgba(255,42,95,0.3); background:rgba(255,42,95,0.03);">
+                  @if (actorAvatarPreviewUrl() || actorAvatarUrl) {
+                    <img [src]="actorAvatarPreviewUrl() || actorAvatarUrl" class="w-11 h-11 rounded-lg object-cover flex-shrink-0" />
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs text-white truncate">{{ actorFile()?.name || 'Ảnh đại diện hiện tại' }}</p>
+                      <p class="text-[10px] text-muted">Bấm đổi file hoặc nhấn Ctrl+V để dán ảnh mới</p>
+                    </div>
+                  } @else {
+                    <app-icon name="upload" [size]="16" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
+                    <p class="text-xs text-white/80">Chọn ảnh từ thiết bị hoặc nhấn Ctrl+V để dán</p>
+                  }
+                </div>
+                <input class="input-glass px-3.5 py-2 text-xs w-full"
+                       placeholder="Hoặc dán URL ảnh đại diện (https://...)"
+                       [(ngModel)]="actorAvatarUrl" />
               </div>
 
               <div class="flex flex-col gap-1.5">
@@ -416,6 +441,7 @@ export class ModalComponent {
   cardPosterUrl = '';
   cardFilmUrl = '';
   cardPosterFile = signal<File | null>(null);
+  cardPosterPreviewUrl = signal<string | null>(null);
   cardPosterCleared = false;
   selectedActorIds = signal<string[]>([]);
   pendingNewActors = signal<string[]>([]);
@@ -434,6 +460,7 @@ export class ModalComponent {
   actorAvatarUrl = '';
   actorNote = '';
   actorFile = signal<File | null>(null);
+  actorAvatarPreviewUrl = signal<string | null>(null);
   formError = signal<string | null>(null);
 
   constructor() {
@@ -449,6 +476,7 @@ export class ModalComponent {
       this.newTagInline = '';
       this.pendingNewTags.set([]);
       this.actorFile.set(null);
+      this.clearPreviews();
 
       if (m.type === 'add-card') {
         this.inputValue = '';
@@ -654,15 +682,55 @@ export class ModalComponent {
     this.pendingNewTags.update((l) => l.filter((n) => n !== name));
   }
 
+  private extractPastedImage(event: ClipboardEvent): File | null {
+    const items = event.clipboardData?.items;
+    if (!items) return null;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const blob = items[i].getAsFile();
+        if (blob) {
+          event.preventDefault();
+          const ext = items[i].type.split('/')[1] || 'png';
+          return new File([blob], `pasted_${Date.now()}.${ext}`, { type: items[i].type });
+        }
+      }
+    }
+    return null;
+  }
+
+  private clearPreviews() {
+    const cp = this.cardPosterPreviewUrl();
+    if (cp) URL.revokeObjectURL(cp);
+    this.cardPosterPreviewUrl.set(null);
+    const ap = this.actorAvatarPreviewUrl();
+    if (ap) URL.revokeObjectURL(ap);
+    this.actorAvatarPreviewUrl.set(null);
+  }
+
   onCardPosterSelected(e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files && input.files[0]) {
-      this.cardPosterFile.set(input.files[0]);
-      this.cardPosterCleared = false;
+      this.setCardPosterFile(input.files[0]);
     }
   }
 
+  onCardPosterPaste(e: ClipboardEvent) {
+    const file = this.extractPastedImage(e);
+    if (file) this.setCardPosterFile(file);
+  }
+
+  private setCardPosterFile(file: File) {
+    const prev = this.cardPosterPreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.cardPosterFile.set(file);
+    this.cardPosterPreviewUrl.set(URL.createObjectURL(file));
+    this.cardPosterCleared = false;
+  }
+
   clearCardPoster() {
+    const prev = this.cardPosterPreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.cardPosterPreviewUrl.set(null);
     this.cardPosterUrl = '';
     this.cardPosterFile.set(null);
     this.cardPosterCleared = true;
@@ -671,8 +739,28 @@ export class ModalComponent {
   onActorFileSelected(e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files && input.files[0]) {
-      this.actorFile.set(input.files[0]);
+      this.setActorAvatarFile(input.files[0]);
     }
+  }
+
+  onActorAvatarPaste(e: ClipboardEvent) {
+    const file = this.extractPastedImage(e);
+    if (file) this.setActorAvatarFile(file);
+  }
+
+  private setActorAvatarFile(file: File) {
+    const prev = this.actorAvatarPreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.actorFile.set(file);
+    this.actorAvatarPreviewUrl.set(URL.createObjectURL(file));
+  }
+
+  clearActorAvatar() {
+    const prev = this.actorAvatarPreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.actorAvatarPreviewUrl.set(null);
+    this.actorAvatarUrl = '';
+    this.actorFile.set(null);
   }
 
   submitSimple() {

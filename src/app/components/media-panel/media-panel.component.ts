@@ -78,42 +78,33 @@ import { Card, MediaImage } from '../../models/media.models';
               }
 
               @if (showAddImage()) {
-                <div class="flex flex-col gap-3 pt-3" style="border-top: 1px solid rgba(255,42,95,0.12);">
-                  <div class="flex gap-1 p-1 rounded-xl" style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);">
-                    <button (click)="imageMode.set('file')"
-                            class="flex-1 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                            [style]="imageMode() === 'file' ? 'background: rgba(255,42,95,0.2); color: #ff2a5f;' : 'color: rgba(255,255,255,0.4);'">
-                      <app-icon name="upload" [size]="13"></app-icon> Chọn file từ máy
-                    </button>
-                    <button (click)="imageMode.set('url')"
-                            class="flex-1 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer"
-                            [style]="imageMode() === 'url' ? 'background: rgba(255,42,95,0.2); color: #ff2a5f;' : 'color: rgba(255,255,255,0.4);'">
-                      <app-icon name="link" [size]="13"></app-icon> Dán đường dẫn URL
-                    </button>
+                <div class="flex flex-col gap-3 p-3.5 rounded-xl"
+                     style="background:rgba(255,42,95,0.04); border: 1px solid rgba(255,42,95,0.18);"
+                     (paste)="onActorGalleryPaste($event)">
+                  <input type="file" #fileInput accept="image/*" class="hidden" (change)="onFileSelected($event)" />
+                  <div tabindex="0"
+                       (click)="fileInput.click()"
+                       class="flex flex-col items-center justify-center py-4 px-3 rounded-xl cursor-pointer transition-all duration-200 text-center"
+                       style="border: 1.5px dashed rgba(255,42,95,0.35); background: rgba(0,0,0,0.25);">
+                    @if (actorImagePreviewUrl()) {
+                      <img [src]="actorImagePreviewUrl()" class="w-28 h-28 rounded-xl object-cover mb-1.5" />
+                      <p class="text-[11px] text-white">{{ selectedFile()?.name || 'Ảnh đã dán từ clipboard' }}</p>
+                    } @else {
+                      <app-icon name="upload" [size]="20" style="color: #ff2a5f;" class="mb-1"></app-icon>
+                      <p class="text-xs font-medium text-white">Chọn ảnh từ thiết bị hoặc nhấn Ctrl+V để dán</p>
+                      <p class="text-[11px] text-muted mt-0.5">Hỗ trợ JPG, PNG, WEBP, GIF, SVG...</p>
+                    }
                   </div>
 
-                  @if (imageMode() === 'file') {
-                    <input type="file" #fileInput accept="image/*" class="hidden" (change)="onFileSelected($event)" />
-                    <div (click)="fileInput.click()"
-                         class="flex flex-col items-center justify-center py-5 px-4 rounded-xl cursor-pointer transition-all duration-200 text-center"
-                         style="border: 2px dashed rgba(255,42,95,0.25); background: rgba(255,42,95,0.03);">
-                      <app-icon name="image" [size]="24" style="color: #ff2a5f;" class="mb-1"></app-icon>
-                      <p class="text-xs font-medium text-white">
-                        {{ selectedFile() ? selectedFile()?.name : 'Bấm để chọn file ảnh từ máy tính' }}
-                      </p>
-                      <p class="text-[11px] text-muted mt-0.5">Hỗ trợ JPG, PNG, WEBP, GIF, SVG...</p>
-                    </div>
-                  } @else {
-                    <input class="input-glass px-3 py-2 text-sm w-full" placeholder="URL ảnh (https://...)"
-                           [(ngModel)]="newImageUrl" (keyup.enter)="submitActorImage(actor.id)" />
-                  }
+                  <input class="input-glass px-3 py-2 text-xs w-full" placeholder="Hoặc dán URL ảnh (https://...)"
+                         [(ngModel)]="newImageUrl" (keyup.enter)="submitActorImage(actor.id)" />
 
-                  <input class="input-glass px-3 py-2 text-sm w-full" placeholder="Chú thích ảnh (tuỳ chọn)"
+                  <input class="input-glass px-3 py-2 text-xs w-full" placeholder="Chú thích ảnh (tuỳ chọn)"
                          [(ngModel)]="newImageCaption" (keyup.enter)="submitActorImage(actor.id)" />
 
                   <div class="flex gap-2 pt-1">
                     <button (click)="submitActorImage(actor.id)" class="btn-primary flex-1 py-2 text-xs font-semibold">
-                      {{ imageMode() === 'file' ? 'Tải Ảnh Lên' : 'Lưu Ảnh Từ URL' }}
+                      Lưu Ảnh
                     </button>
                     <button (click)="cancelAddImage()" class="btn-ghost px-4 py-2 text-xs">Hủy</button>
                   </div>
@@ -424,6 +415,7 @@ export class MediaPanelComponent {
   filmLinkInput = '';
   imageMode = signal<'file' | 'url'>('file');
   selectedFile = signal<File | null>(null);
+  actorImagePreviewUrl = signal<string | null>(null);
 
   selectedActorFilmId = signal<string | null>(null);
   selectedActorFilm = computed(() => {
@@ -481,11 +473,39 @@ export class MediaPanelComponent {
   onFileSelected(event: Event) {
     const input = event.target as HTMLInputElement;
     if (input.files && input.files[0]) {
-      this.selectedFile.set(input.files[0]);
+      this.setActorGalleryFile(input.files[0]);
     }
   }
 
+  onActorGalleryPaste(event: ClipboardEvent) {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const blob = items[i].getAsFile();
+        if (blob) {
+          event.preventDefault();
+          const ext = items[i].type.split('/')[1] || 'png';
+          this.setActorGalleryFile(
+            new File([blob], `pasted_${Date.now()}.${ext}`, { type: items[i].type })
+          );
+        }
+        break;
+      }
+    }
+  }
+
+  private setActorGalleryFile(file: File) {
+    const prev = this.actorImagePreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.selectedFile.set(file);
+    this.actorImagePreviewUrl.set(URL.createObjectURL(file));
+  }
+
   cancelAddImage() {
+    const prev = this.actorImagePreviewUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    this.actorImagePreviewUrl.set(null);
     this.showAddImage.set(false);
     this.selectedFile.set(null);
     this.newImageUrl = '';
@@ -493,13 +513,13 @@ export class MediaPanelComponent {
   }
 
   submitActorImage(actorId: string) {
-    if (this.imageMode() === 'file') {
-      const file = this.selectedFile();
-      if (!file) return;
+    const file = this.selectedFile();
+    if (file) {
       this.store.uploadActorImage(actorId, file, this.newImageCaption || undefined);
-    } else {
-      if (!this.newImageUrl.trim()) return;
+    } else if (this.newImageUrl.trim()) {
       this.store.addActorImage(actorId, this.newImageUrl, this.newImageCaption || undefined);
+    } else {
+      return;
     }
     this.cancelAddImage();
   }

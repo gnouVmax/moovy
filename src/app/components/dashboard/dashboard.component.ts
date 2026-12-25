@@ -36,30 +36,31 @@ import { ModalComponent } from '../modal/modal.component';
              style="background:radial-gradient(circle,#9d00c4,transparent 70%);"></div>
       </div>
 
-      <!-- Navbar: Brand + Regions + Controls -->
+      <!-- Navbar: Brand + Regions + Controls (responsive 2-row on mobile, 1-row on desktop) -->
       <header class="sticky top-0 z-40"
               style="background:rgba(10,10,10,0.92); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-bottom:1px solid rgba(255,42,95,0.1);">
-        <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3 flex-shrink-0">
+        <div class="max-w-screen-2xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 sm:gap-4">
+          <div class="flex items-center gap-2.5 flex-shrink-0 order-1">
             <div class="w-8 h-8 rounded-xl flex items-center justify-center"
                  style="background:linear-gradient(135deg,rgba(255,42,95,0.2),rgba(157,0,196,0.2)); border:1px solid rgba(255,42,95,0.3);">
               <app-icon name="film" [size]="16" style="color:#ff2a5f;"></app-icon>
             </div>
-            <span class="font-display font-black text-lg tracking-wider glow-text hidden sm:block">MOOVY</span>
+            <span class="font-display font-black text-base sm:text-lg tracking-wider glow-text">MOOVY</span>
           </div>
 
-          <div class="flex-1 flex justify-start overflow-x-auto">
+          <div class="w-full md:w-auto md:flex-1 flex justify-start overflow-x-auto no-scrollbar order-3 md:order-2 pb-0.5 md:pb-0">
             <app-filter-tabs></app-filter-tabs>
           </div>
 
-          <div class="flex items-center gap-3 flex-shrink-0">
-            <div class="hidden sm:flex items-center gap-2 text-xs"
-                 [style]="store.deleteMode() ? 'color:#ff2a5f;' : 'color:rgba(255,255,255,0.3);'">
+          <div class="flex items-center gap-2 sm:gap-3 flex-shrink-0 order-2 md:order-3">
+            <div class="flex items-center gap-1.5 text-xs"
+                 [style]="store.deleteMode() ? 'color:#ff2a5f;' : 'color:rgba(255,255,255,0.35);'">
               <app-icon name="trash" [size]="14"></app-icon>
-              <span class="tracking-wider font-medium">Chế độ xóa</span>
+              <span class="hidden sm:inline tracking-wider font-medium">Chế độ xóa</span>
             </div>
             <button id="delete-mode-toggle" (click)="store.toggleDeleteMode()"
-                    class="relative w-12 h-6 rounded-full transition-all duration-300 flex-shrink-0 cursor-pointer"
+                    title="Bật/tắt chế độ xóa hàng loạt"
+                    class="relative w-11 sm:w-12 h-6 rounded-full transition-all duration-300 flex-shrink-0 cursor-pointer"
                     [style]="store.deleteMode()
                       ? 'background:linear-gradient(135deg,#ff2a5f,#9d00c4); box-shadow:0 0 12px rgba(255,42,95,0.4);'
                       : 'background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.1);'">
@@ -69,7 +70,7 @@ import { ModalComponent } from '../modal/modal.component';
 
             <div class="h-5 w-px hidden md:block" style="background:rgba(255,255,255,0.1);"></div>
 
-            <div class="hidden md:flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-full max-w-[210px]"
+            <div class="hidden lg:flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-full max-w-[210px]"
                  style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); color:rgba(255,255,255,0.65);">
               @if (auth.isLocalMode) {
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold flex-shrink-0"
@@ -82,7 +83,7 @@ import { ModalComponent } from '../modal/modal.component';
 
             <button (click)="auth.signOut()"
                     title="Đăng xuất"
-                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer"
+                    class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer"
                     style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:rgba(255,255,255,0.65);"
                     onmouseenter="this.style.background='rgba(255,42,95,0.15)'; this.style.borderColor='rgba(255,42,95,0.35)'; this.style.color='#ff2a5f';"
                     onmouseleave="this.style.background='rgba(255,255,255,0.05)'; this.style.borderColor='rgba(255,255,255,0.1)'; this.style.color='rgba(255,255,255,0.65)';">
