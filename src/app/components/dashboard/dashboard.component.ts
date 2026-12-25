@@ -6,6 +6,7 @@ import { AuthService } from '../../services/auth.service';
 import { FilterTabsComponent } from '../filter-tabs/filter-tabs.component';
 import { CategoryTabsComponent } from '../category-tabs/category-tabs.component';
 import { CardGridComponent } from '../card-grid/card-grid.component';
+import { ActorsViewComponent } from '../actors-view/actors-view.component';
 import { MediaPanelComponent } from '../media-panel/media-panel.component';
 import { LightboxComponent } from '../lightbox/lightbox.component';
 import { ModalComponent } from '../modal/modal.component';
@@ -19,6 +20,7 @@ import { ModalComponent } from '../modal/modal.component';
     FilterTabsComponent,
     CategoryTabsComponent,
     CardGridComponent,
+    ActorsViewComponent,
     MediaPanelComponent,
     LightboxComponent,
     ModalComponent,
@@ -34,9 +36,9 @@ import { ModalComponent } from '../modal/modal.component';
              style="background:radial-gradient(circle,#9d00c4,transparent 70%);"></div>
       </div>
 
-      <!-- Navbar -->
-      <header class="sticky top-0 z-10"
-              style="background:rgba(10,10,10,0.85); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-bottom:1px solid rgba(255,42,95,0.08);">
+      <!-- Navbar: Brand + Regions + Controls -->
+      <header class="sticky top-0 z-40"
+              style="background:rgba(10,10,10,0.92); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-bottom:1px solid rgba(255,42,95,0.1);">
         <div class="max-w-screen-2xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
           <div class="flex items-center gap-3 flex-shrink-0">
             <div class="w-8 h-8 rounded-xl flex items-center justify-center"
@@ -45,7 +47,11 @@ import { ModalComponent } from '../modal/modal.component';
             </div>
             <span class="font-display font-black text-lg tracking-wider glow-text hidden sm:block">MOOVY</span>
           </div>
-          <div class="flex-1 flex justify-start overflow-x-auto"><app-filter-tabs></app-filter-tabs></div>
+
+          <div class="flex-1 flex justify-start overflow-x-auto">
+            <app-filter-tabs></app-filter-tabs>
+          </div>
+
           <div class="flex items-center gap-3 flex-shrink-0">
             <div class="hidden sm:flex items-center gap-2 text-xs"
                  [style]="store.deleteMode() ? 'color:#ff2a5f;' : 'color:rgba(255,255,255,0.3);'">
@@ -53,7 +59,7 @@ import { ModalComponent } from '../modal/modal.component';
               <span class="tracking-wider font-medium">Chế độ xóa</span>
             </div>
             <button id="delete-mode-toggle" (click)="store.toggleDeleteMode()"
-                    class="relative w-12 h-6 rounded-full transition-all duration-300 flex-shrink-0"
+                    class="relative w-12 h-6 rounded-full transition-all duration-300 flex-shrink-0 cursor-pointer"
                     [style]="store.deleteMode()
                       ? 'background:linear-gradient(135deg,#ff2a5f,#9d00c4); box-shadow:0 0 12px rgba(255,42,95,0.4);'
                       : 'background:rgba(255,255,255,0.08); border:1px solid rgba(255,255,255,0.1);'">
@@ -83,12 +89,45 @@ import { ModalComponent } from '../modal/modal.component';
       </header>
 
       <!-- Main -->
-      <main class="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+      <main class="relative z-10 max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
         @if (store.errorMessage()) {
           <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl"
                style="background:rgba(255,42,95,0.1); border:1px solid rgba(255,42,95,0.3); color:#ff8aa6;">
             <span class="text-xs">{{ store.errorMessage() }}</span>
             <button (click)="store.clearError()" class="text-xs underline">Đóng</button>
+          </div>
+        }
+
+        <!-- Bulk Delete Action Bar -->
+        @if (store.deleteMode()) {
+          <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-xl flex-wrap"
+               style="background:rgba(255,42,95,0.08); border:1px solid rgba(255,42,95,0.28);">
+            <div class="flex items-center gap-2.5">
+              <app-icon name="trash" [size]="16" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
+              <p class="text-xs" style="color:rgba(255,170,192,0.95);">
+                <strong>Chế độ xóa hàng loạt đang bật.</strong> Tick chọn các mục muốn xóa rồi bấm <strong>Xóa đã chọn</strong>.
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              @if (store.selectedDeleteCount() > 0) {
+                <button (click)="store.clearDeleteSelection()"
+                        class="px-3 py-1.5 rounded-lg text-xs btn-ghost cursor-pointer">
+                  Bỏ chọn
+                </button>
+                <button (click)="store.confirmBulkDelete()"
+                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                        style="background:linear-gradient(135deg,#ff2a5f,#c0144a); box-shadow:0 0 14px rgba(255,42,95,0.35);">
+                  Xóa đã chọn ({{ store.selectedDeleteCount() }})
+                </button>
+              } @else {
+                <span class="text-xs" style="color:rgba(255,255,255,0.4);">Chưa chọn mục nào</span>
+              }
+              <button (click)="store.toggleDeleteMode()"
+                      class="px-3 py-1.5 rounded-lg text-xs underline cursor-pointer"
+                      style="color:rgba(255,140,168,0.85);">
+                Tắt
+              </button>
+            </div>
           </div>
         }
 
@@ -117,43 +156,56 @@ import { ModalComponent } from '../modal/modal.component';
             </div>
           </div>
         } @else {
-          <div class="flex items-center gap-2 text-xs text-muted">
-            <app-icon name="globe" [size]="14"></app-icon>
-            <span>{{ store.activeRegion()?.name ?? '—' }}</span>
-            @if (store.activeCategory()) {
-              <app-icon name="chevron-right" [size]="12" style="opacity:0.4;"></app-icon>
-              <span style="color:rgba(255,42,95,0.7);">{{ store.activeCategory()?.name }}</span>
-              <app-icon name="chevron-right" [size]="12" style="opacity:0.4;"></app-icon>
-              <span>{{ store.activeCards().length }} thẻ</span>
-            }
+          <!-- Unified Region Sub-bar: Phim | Diễn viên + Count -->
+          <div class="flex items-center justify-between gap-4 flex-wrap">
+            <div class="flex items-center gap-3">
+              <div class="flex items-center gap-1 p-1 rounded-full"
+                   style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);">
+                <button (click)="store.setActiveTab('films')"
+                        class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer"
+                        [style]="store.activeTab() === 'films'
+                          ? 'background:linear-gradient(135deg,#ff2a5f,#9d00c4); color:white; box-shadow:0 0 14px rgba(255,42,95,0.3);'
+                          : 'color:rgba(255,255,255,0.45);'">
+                  <app-icon name="film" [size]="12"></app-icon>
+                  <span>Phim</span>
+                </button>
+                <button (click)="store.setActiveTab('actors')"
+                        class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer"
+                        [style]="store.activeTab() === 'actors'
+                          ? 'background:linear-gradient(135deg,#ff2a5f,#9d00c4); color:white; box-shadow:0 0 14px rgba(255,42,95,0.3);'
+                          : 'color:rgba(255,255,255,0.45);'">
+                  <app-icon name="users" [size]="12"></app-icon>
+                  <span>Diễn viên</span>
+                </button>
+              </div>
+
+              <span class="text-xs text-muted">
+                @if (store.activeTab() === 'films') {
+                  {{ store.filteredActiveCards().length }} phim
+                } @else {
+                  {{ store.filteredRegionActors().length }} diễn viên
+                }
+              </span>
+            </div>
           </div>
 
-          <app-category-tabs></app-category-tabs>
-
-          @if (store.deleteMode()) {
-            <div class="flex items-center gap-3 px-4 py-3 rounded-xl"
-                 style="background:rgba(255,42,95,0.06); border:1px solid rgba(255,42,95,0.2);">
-              <app-icon name="trash" [size]="16" style="color:#ff2a5f; flex-shrink:0;"></app-icon>
-              <p class="text-xs" style="color:rgba(255,42,95,0.8);">
-                <strong>Chế độ xóa đang bật.</strong> Nhấn ❌ trên ảnh hoặc link để xóa ngay.
-              </p>
-              <button (click)="store.toggleDeleteMode()" class="ml-auto text-xs underline flex-shrink-0"
-                      style="color:rgba(255,42,95,0.6);">Tắt</button>
-            </div>
+          @if (store.activeTab() === 'films') {
+            <app-category-tabs></app-category-tabs>
+            <app-card-grid></app-card-grid>
+          } @else {
+            <app-actors-view></app-actors-view>
           }
+        }
 
-          <app-card-grid></app-card-grid>
-
-          @if (store.activeMedia()) {
-            <div>
-              <div class="flex items-center gap-2 mb-3">
-                <div class="flex-1 h-px" style="background:linear-gradient(90deg,rgba(255,42,95,0.3),transparent);"></div>
-                <span class="text-xs text-muted tracking-widest uppercase px-2">Media</span>
-                <div class="flex-1 h-px" style="background:linear-gradient(270deg,rgba(157,0,196,0.3),transparent);"></div>
-              </div>
-              <app-media-panel></app-media-panel>
+        @if (store.activeMedia()) {
+          <div id="media-panel-anchor" class="scroll-mt-24">
+            <div class="flex items-center gap-2 mb-3">
+              <div class="flex-1 h-px" style="background:linear-gradient(90deg,rgba(255,42,95,0.3),transparent);"></div>
+              <span class="text-xs text-muted tracking-widest uppercase px-2">Media</span>
+              <div class="flex-1 h-px" style="background:linear-gradient(270deg,rgba(157,0,196,0.3),transparent);"></div>
             </div>
-          }
+            <app-media-panel></app-media-panel>
+          </div>
         }
       </main>
 
