@@ -151,21 +151,14 @@ import { Actor } from '../../models/media.models';
                 <p class="text-xs text-muted line-clamp-2">{{ actor.note }}</p>
               }
 
-              <!-- Actor Tags & Derived Film Categories -->
-              @if (actor.tags.length > 0 || getActorFilmCategories(actor.id).length > 0) {
+              <!-- Actor Tags only (no film categories on actor card) -->
+              @if (actor.tags.length > 0) {
                 <div class="flex items-center gap-1.5 flex-wrap">
                   @for (tag of actor.tags; track tag.id) {
                     <span class="px-2 py-0.5 rounded-full text-[11px]"
                           style="background:rgba(157,0,196,0.15); border:1px solid rgba(157,0,196,0.3); color:#d8b4fe;">
                       {{ tag.name }}
                     </span>
-                  }
-                  @for (cat of getActorFilmCategories(actor.id); track cat.id) {
-                    <button (click)="store.openFilmCategory(cat.regionId, cat.id); $event.stopPropagation()"
-                            title="Mở thể loại phim {{ cat.name }}"
-                            class="px-2 py-0.5 rounded-full text-[11px] cursor-pointer transition-all bg-[#ff2a5f]/10 border border-[#ff2a5f]/25 text-[#ff6b8f] hover:bg-[#ff2a5f]/25 hover:text-white">
-                      {{ cat.name }}
-                    </button>
                   }
                 </div>
               }
@@ -269,24 +262,6 @@ export class ActorsViewComponent {
 
   getFilmCount(actorId: string): number {
     return this.store.allCards().filter((c) => c.actors.some((a) => a.id === actorId)).length;
-  }
-
-  getActorFilmCategories(actorId: string) {
-    const seen = new Map<string, { id: string; name: string; regionId: string }>();
-    for (const card of this.store.allCards()) {
-      if (card.actors.some((a) => a.id === actorId)) {
-        for (const cat of card.categories) {
-          if (!seen.has(cat.id)) {
-            seen.set(cat.id, {
-              id: cat.id,
-              name: cat.name,
-              regionId: card.regionId,
-            });
-          }
-        }
-      }
-    }
-    return Array.from(seen.values());
   }
 
   onAddActor() {

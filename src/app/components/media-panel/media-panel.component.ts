@@ -14,32 +14,86 @@ import { Card, FilmMoment, MediaImage } from '../../models/media.models';
       <div class="drawer-backdrop" (click)="store.closePanel()">
         <div class="drawer-panel" (click)="$event.stopPropagation()">
 
-          <!-- ═══════════════ ACTOR DRAWER (Images + Linked Films & Notes) ═══════════════ -->
+          <!-- ═══════════════ ACTOR DRAWER (Profile Hero Header + Film / Image Tabs) ═══════════════ -->
           @if (am.targetType === 'actor' && store.activePanelActor(); as actor) {
-            <!-- Sticky Header -->
-            <div class="flex items-center justify-between px-5 py-4 flex-shrink-0"
-                 style="border-bottom: 1px solid rgba(255,42,95,0.12); background:rgba(18,12,20,0.9);">
-              <div class="flex items-center gap-3 flex-wrap min-w-0">
-                <h3 class="font-display font-semibold text-base text-white truncate">{{ actor.name }}</h3>
-                <div class="flex items-center gap-1 p-0.5 rounded-lg"
-                     style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);">
-                  <button (click)="store.openActorPanel(actor.id, 'images')"
-                          class="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-all duration-200 cursor-pointer"
-                          [style]="am.panel==='images' ? 'background:rgba(255,42,95,0.2);color:#ff2a5f;' : 'color:rgba(255,255,255,0.4);'">
-                    <app-icon name="image" [size]="12"></app-icon> Ảnh ({{ actor.images.length }})
+            <!-- Sticky Profile Header: Large Avatar + Name on top, Tab Switcher below -->
+            <div class="flex flex-col flex-shrink-0"
+                 style="border-bottom: 1px solid rgba(255,42,95,0.14); background:rgba(18,12,20,0.95);">
+              <!-- Top Actions + Hero Profile -->
+              <div class="relative px-5 pt-5 pb-4 flex flex-col items-center text-center gap-3">
+                <div class="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                  @if (!store.deleteMode()) {
+                    <button (click)="store.openModal({ type: 'edit-actor', title: 'Chỉnh Sửa Diễn Viên', actor })"
+                            title="Chỉnh sửa diễn viên"
+                            class="w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer text-white/45 hover:bg-white/10 hover:text-white">
+                      <app-icon name="edit" [size]="14"></app-icon>
+                    </button>
+                  }
+                  <button (click)="store.closePanel()"
+                          title="Đóng (Esc)"
+                          class="w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer text-white/45 hover:bg-[#ff2a5f]/15 hover:text-[#ff2a5f]">
+                    <app-icon name="x" [size]="16"></app-icon>
                   </button>
-                  <button (click)="store.openActorPanel(actor.id, 'links')"
-                          class="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-all duration-200 cursor-pointer"
-                          [style]="am.panel==='links' ? 'background:rgba(157,0,196,0.2);color:#c084fc;' : 'color:rgba(255,255,255,0.4);'">
-                    <app-icon name="link" [size]="12"></app-icon> Link Phim ({{ store.activePanelActorCards().length }})
+                </div>
+
+                @if (actor.avatarUrl) {
+                  <div class="relative group w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden cursor-pointer flex-shrink-0"
+                       style="border:2px solid rgba(255,42,95,0.4); box-shadow:0 0 30px rgba(255,42,95,0.2);"
+                       (click)="openLightbox([{ id: actor.id, url: actor.avatarUrl, caption: actor.name }], 0)">
+                    <img [src]="actor.avatarUrl" [alt]="actor.name"
+                         class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                         (error)="onImgError($event)" />
+                    <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <app-icon name="zoom-in" [size]="20" style="color:white;"></app-icon>
+                    </div>
+                  </div>
+                } @else {
+                  <div class="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl flex items-center justify-center text-3xl font-display font-bold text-white flex-shrink-0"
+                       style="background:linear-gradient(135deg,#ff2a5f,#9d00c4); box-shadow:0 0 30px rgba(255,42,95,0.22);">
+                    {{ actor.name.charAt(0).toUpperCase() }}
+                  </div>
+                }
+
+                <div class="space-y-1.5 max-w-md px-4">
+                  <h3 class="font-display font-bold text-xl text-white leading-tight">{{ actor.name }}</h3>
+                  @if (actor.note) {
+                    <p class="text-xs text-muted leading-relaxed">{{ actor.note }}</p>
+                  }
+                  @if (actor.tags.length > 0) {
+                    <div class="flex items-center justify-center gap-1.5 flex-wrap pt-0.5">
+                      @for (tag of actor.tags; track tag.id) {
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px]"
+                              style="background:rgba(157,0,196,0.16); border:1px solid rgba(157,0,196,0.32); color:#d8b4fe;">
+                          {{ tag.name }}
+                        </span>
+                      }
+                    </div>
+                  }
+                </div>
+              </div>
+
+              <!-- Below Profile: Phim | Ảnh Tab Switcher -->
+              <div class="px-5 pb-3.5">
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl"
+                     style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);">
+                  <button (click)="switchActorTab(actor.id, 'links')"
+                          class="flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer"
+                          [style]="am.panel === 'links'
+                            ? 'background:linear-gradient(135deg,#9d00c4,#ff2a5f); color:white; box-shadow:0 0 14px rgba(157,0,196,0.3);'
+                            : 'color:rgba(255,255,255,0.45);'">
+                    <app-icon name="film" [size]="13"></app-icon>
+                    Phim ({{ store.activePanelActorCards().length }})
+                  </button>
+                  <button (click)="switchActorTab(actor.id, 'images')"
+                          class="flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all duration-200 cursor-pointer"
+                          [style]="am.panel === 'images'
+                            ? 'background:linear-gradient(135deg,#ff2a5f,#9d00c4); color:white; box-shadow:0 0 14px rgba(255,42,95,0.3);'
+                            : 'color:rgba(255,255,255,0.45);'">
+                    <app-icon name="image" [size]="13"></app-icon>
+                    Ảnh ({{ actor.images.length }})
                   </button>
                 </div>
               </div>
-              <button (click)="store.closePanel()"
-                      title="Đóng (Esc)"
-                      class="w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer text-white/40 hover:bg-[#ff2a5f]/15 hover:text-[#ff2a5f] flex-shrink-0">
-                <app-icon name="x" [size]="16"></app-icon>
-              </button>
             </div>
 
             <!-- Scrollable Body -->
@@ -563,6 +617,10 @@ export class MediaPanelComponent {
   startEditFilmLink(currentHref: string) {
     this.filmLinkInput = currentHref;
     this.editingFilmLink.set(true);
+  }
+
+  switchActorTab(actorId: string, panel: 'images' | 'links') {
+    this.store.activeMedia.set({ targetType: 'actor', targetId: actorId, panel });
   }
 
   saveFilmLink(cardId: string) {
