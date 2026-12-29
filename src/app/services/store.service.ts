@@ -842,7 +842,7 @@ export class StoreService {
               id,
               name,
               created_at,
-              film_cards (
+              film_cards!film_cards_category_id_fkey (
                 id,
                 title,
                 color,
