@@ -16,7 +16,8 @@ import { Card } from '../../models/media.models';
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               @for (card of store.filteredActiveCards(); track card.id) {
                 <div [id]="'card-' + card.id"
-                     (click)="onCardClick(card.id)"
+                     (click)="onCardClick(card)"
+                     [title]="card.links[0] ? 'Bấm thẻ để mở link phim' : 'Chưa có link — bấm để thêm link'"
                      class="glass-card-hover relative flex flex-col p-4 gap-3 group cursor-pointer"
                      [style]="store.deleteMode() && store.isSelectedForDelete('card', card.id)
                        ? 'border-color:#ff2a5f; box-shadow:0 0 20px rgba(255,42,95,0.25);'
@@ -40,10 +41,14 @@ import { Card } from '../../models/media.models';
                        style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06);">
                     @if (card.images[0]; as poster) {
                       <img [src]="poster.url" [alt]="card.title"
-                           title="Nhấn để xem Link & Ghi chú · Nhấn đúp để phóng to ảnh"
-                           (dblclick)="onPosterDblClick(poster, $event)"
                            class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                            (error)="onImgError($event)" />
+                      <button type="button"
+                              (click)="onPosterZoom(poster, $event)"
+                              title="Phóng to ảnh bìa"
+                              class="absolute top-2 right-2 w-7 h-7 rounded-lg flex items-center justify-center bg-black/60 text-white/80 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-[#ff2a5f] hover:text-white transition-all cursor-pointer z-10">
+                        <app-icon name="zoom-in" [size]="13"></app-icon>
+                      </button>
                     } @else {
                       <div class="flex flex-col items-center justify-center gap-1.5 text-center px-3"
                            style="color:rgba(255,255,255,0.22);">
@@ -55,15 +60,20 @@ import { Card } from '../../models/media.models';
 
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
-                      <h3 class="font-display font-semibold text-base leading-tight text-white truncate">{{ card.title }}</h3>
-                      <div class="flex items-center gap-2.5 mt-1.5 flex-wrap">
-                        <span class="text-xs text-muted flex items-center gap-1">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <h3 class="font-display font-semibold text-base leading-tight text-white truncate">{{ card.title }}</h3>
+                        @if (card.links[0]) {
+                          <app-icon name="external-link" [size]="12" style="color:#ff6b8f; flex-shrink:0;"></app-icon>
+                        }
+                      </div>
+                      <div class="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                        <span class="text-xs text-muted flex items-center gap-1 mr-1">
                           <app-icon name="image" [size]="12"></app-icon>{{ card.moments.length }} ghi chú
                         </span>
-                        @if (store.selectedCategoryIds().length !== 1 && card.categoryName) {
+                        @for (cat of card.categories; track cat.id) {
                           <span class="text-[11px] px-2 py-0.5 rounded-full"
-                                style="background:rgba(255,42,95,0.1); color:rgba(255,42,95,0.8);">
-                            {{ card.categoryName }}
+                                style="background:rgba(255,42,95,0.12); border:1px solid rgba(255,42,95,0.22); color:rgba(255,107,143,0.95);">
+                            {{ cat.name }}
                           </span>
                         }
                       </div>
@@ -71,10 +81,7 @@ import { Card } from '../../models/media.models';
                     @if (!store.deleteMode()) {
                       <button (click)="onEditCard(card, $event)"
                               title="Chỉnh sửa phim"
-                              class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
-                              style="color: rgba(255,255,255,0.5);"
-                              onmouseenter="this.style.background='rgba(255,255,255,0.1)'; this.style.color='white';"
-                              onmouseleave="this.style.background='transparent'; this.style.color='rgba(255,255,255,0.5)';">
+                              class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0 text-white/50 hover:bg-white/10 hover:text-white">
                         <app-icon name="edit" [size]="13"></app-icon>
                       </button>
                     }
@@ -86,10 +93,7 @@ import { Card } from '../../models/media.models';
                       @for (actor of card.actors; track actor.id) {
                         <button (click)="onActorChipClick(actor.id, $event)"
                                 title="Xem hồ sơ diễn viên {{ actor.name }}"
-                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-all duration-150 cursor-pointer"
-                                style="background:rgba(157,0,196,0.14); border:1px solid rgba(157,0,196,0.28); color:#d8b4fe;"
-                                onmouseenter="this.style.background='rgba(157,0,196,0.3)'; this.style.color='white';"
-                                onmouseleave="this.style.background='rgba(157,0,196,0.14)'; this.style.color='#d8b4fe';">
+                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] transition-all duration-150 cursor-pointer bg-[#9d00c4]/15 border border-[#9d00c4]/30 text-[#d8b4fe] hover:bg-[#9d00c4]/35 hover:text-white">
                           <app-icon name="user" [size]="10"></app-icon>
                           {{ actor.name }}
                         </button>
@@ -98,19 +102,8 @@ import { Card } from '../../models/media.models';
                   }
 
                   <div class="flex gap-2 mt-auto pt-1">
-                    @if (card.links[0]; as filmLink) {
-                      <a [href]="filmLink.href" target="_blank" rel="noopener"
-                         (click)="$event.stopPropagation()"
-                         class="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
-                         style="background: rgba(255,42,95,0.12); border: 1px solid rgba(255,42,95,0.28); color: #ff6b8f;"
-                         onmouseenter="this.style.background='linear-gradient(135deg,#ff2a5f,#9d00c4)'; this.style.color='white';"
-                         onmouseleave="this.style.background='rgba(255,42,95,0.12)'; this.style.color='#ff6b8f';">
-                        <app-icon name="external-link" [size]="13"></app-icon>
-                        Mở Link
-                      </a>
-                    }
                     <button [id]="'view-links-' + card.id" (click)="openLinksPanel(card.id, $event)"
-                            class="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
+                            class="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
                             [style]="isCardPanelActive(card.id)
                               ? 'background: linear-gradient(135deg,#9d00c4,#ff2a5f); color: white;'
                               : 'background: rgba(157,0,196,0.08); border: 1px solid rgba(157,0,196,0.2); color: rgba(192,132,252,0.9);'">
@@ -121,10 +114,7 @@ import { Card } from '../../models/media.models';
                 </div>
               }
               <button id="add-card-btn" (click)="onAddCard()"
-                      class="glass-card flex flex-col items-center justify-center gap-3 p-5 min-h-[260px] transition-all duration-300 cursor-pointer"
-                      style="border-style: dashed; border-color: rgba(255,42,95,0.15);"
-                      onmouseenter="this.style.borderColor='rgba(255,42,95,0.4)'; this.style.background='rgba(255,42,95,0.05)';"
-                      onmouseleave="this.style.borderColor='rgba(255,42,95,0.15)'; this.style.background='rgba(20,20,20,0.6)';">
+                      class="glass-card flex flex-col items-center justify-center gap-3 p-5 min-h-[260px] transition-all duration-300 cursor-pointer border-dashed border-[#ff2a5f]/15 hover:border-[#ff2a5f]/40 hover:bg-[#ff2a5f]/5">
                 <div class="w-10 h-10 rounded-full flex items-center justify-center"
                      style="background: rgba(255,42,95,0.08); border: 1px solid rgba(255,42,95,0.2);">
                   <app-icon name="plus" [size]="20" style="color: rgba(255,42,95,0.6);"></app-icon>
@@ -139,8 +129,8 @@ import { Card } from '../../models/media.models';
                 <app-icon name="film" [size]="32" style="color: rgba(255,42,95,0.3);"></app-icon>
               </div>
               <p class="text-muted text-sm">
-                {{ store.selectedFilmActorTagIds().length > 0
-                  ? 'Không có phim nào khớp bộ lọc đang chọn'
+                {{ hasActiveFilters()
+                  ? 'Không có phim nào khớp bộ lọc hoặc từ khóa đang chọn'
                   : 'Chưa có phim nào' }}
               </p>
               <button (click)="onAddCard()" class="btn-primary px-6 py-2.5 text-sm flex items-center gap-2">
@@ -165,21 +155,34 @@ export class CardGridComponent {
     return am?.targetType === 'card' && am.targetId === cardId;
   }
 
-  onCardClick(cardId: string) {
+  hasActiveFilters(): boolean {
+    return (
+      this.store.selectedFilmActorTagIds().length > 0 ||
+      this.store.selectedCategoryIds().length > 0 ||
+      this.store.searchQuery().trim().length > 0
+    );
+  }
+
+  onCardClick(card: Card) {
     if (this.store.deleteMode()) {
-      this.store.toggleDeleteSelection('card', cardId);
+      this.store.toggleDeleteSelection('card', card.id);
       return;
     }
-    this.store.openPanel(cardId, 'links', true);
+    const filmLink = card.links[0]?.href;
+    if (filmLink) {
+      window.open(this.store.normalizeUrl(filmLink), '_blank', 'noopener,noreferrer');
+    } else {
+      this.store.openModal({ type: 'edit-card', title: 'Chỉnh Sửa Phim', card });
+    }
   }
 
   openLinksPanel(cardId: string, e: Event) {
     e.stopPropagation();
     if (this.isCardPanelActive(cardId)) this.store.closePanel();
-    else this.store.openPanel(cardId, 'links', true);
+    else this.store.openPanel(cardId, 'links');
   }
 
-  onPosterDblClick(poster: any, e: Event) {
+  onPosterZoom(poster: any, e: Event) {
     e.stopPropagation();
     this.store.openLightbox([poster], 0);
   }

@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { IconComponent } from '../../shared/icon.component';
 import { StoreService } from '../../services/store.service';
-import { Actor, Card } from '../../models/media.models';
+import { Actor } from '../../models/media.models';
 
 @Component({
   selector: 'app-actors-view',
@@ -49,10 +49,7 @@ import { Actor, Card } from '../../models/media.models';
           </div>
 
           <button (click)="onAddActorTag()"
-                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
-                  style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.45);"
-                  onmouseenter="this.style.color='rgba(255,255,255,0.85)'; this.style.borderColor='rgba(255,42,95,0.3)';"
-                  onmouseleave="this.style.color='rgba(255,255,255,0.45)'; this.style.borderColor='rgba(255,255,255,0.08)';">
+                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer bg-white/[0.04] border border-white/[0.08] text-white/45 hover:text-white/90 hover:border-[#ff2a5f]/35">
             <app-icon name="plus" [size]="12"></app-icon>
             Thêm Thể Loại
           </button>
@@ -60,10 +57,7 @@ import { Actor, Card } from '../../models/media.models';
           @if (store.activeActorTag(); as activeTag) {
             <button (click)="onRenameTag(activeTag.id, activeTag.name, $event)"
                     title="Đổi tên thể loại diễn viên đang chọn"
-                    class="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
-                    style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.5);"
-                    onmouseenter="this.style.color='white'; this.style.borderColor='rgba(255,255,255,0.2)';"
-                    onmouseleave="this.style.color='rgba(255,255,255,0.5)'; this.style.borderColor='rgba(255,255,255,0.08)';">
+                    class="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0 bg-white/[0.04] border border-white/[0.08] text-white/50 hover:text-white hover:border-white/25">
               <app-icon name="edit" [size]="13"></app-icon>
             </button>
           }
@@ -147,10 +141,7 @@ import { Actor, Card } from '../../models/media.models';
                 @if (!store.deleteMode()) {
                   <button (click)="onEditActor(actor); $event.stopPropagation()"
                           title="Chỉnh sửa diễn viên"
-                          class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
-                          style="color: rgba(255,255,255,0.5);"
-                          onmouseenter="this.style.background='rgba(255,255,255,0.1)'; this.style.color='white';"
-                          onmouseleave="this.style.background='transparent'; this.style.color='rgba(255,255,255,0.5)';">
+                          class="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0 text-white/50 hover:bg-white/10 hover:text-white">
                     <app-icon name="edit" [size]="13"></app-icon>
                   </button>
                 }
@@ -172,10 +163,7 @@ import { Actor, Card } from '../../models/media.models';
                   @for (cat of getActorFilmCategories(actor.id); track cat.id) {
                     <button (click)="store.openFilmCategory(cat.regionId, cat.id); $event.stopPropagation()"
                             title="Mở thể loại phim {{ cat.name }}"
-                            class="px-2 py-0.5 rounded-full text-[11px] cursor-pointer transition-all"
-                            style="background:rgba(255,42,95,0.1); border:1px solid rgba(255,42,95,0.25); color:#ff6b8f;"
-                            onmouseenter="this.style.background='rgba(255,42,95,0.25)'; this.style.color='white';"
-                            onmouseleave="this.style.background='rgba(255,42,95,0.1)'; this.style.color='#ff6b8f';">
+                            class="px-2 py-0.5 rounded-full text-[11px] cursor-pointer transition-all bg-[#ff2a5f]/10 border border-[#ff2a5f]/25 text-[#ff6b8f] hover:bg-[#ff2a5f]/25 hover:text-white">
                       {{ cat.name }}
                     </button>
                   }
@@ -184,14 +172,14 @@ import { Actor, Card } from '../../models/media.models';
 
               <!-- Xem Ảnh & Xem Link buttons on Actor Card -->
               <div class="flex gap-2 mt-auto">
-                <button (click)="store.openActorPanel(actor.id, 'images', true); $event.stopPropagation()"
+                <button (click)="store.openActorPanel(actor.id, 'images'); $event.stopPropagation()"
                         class="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
                         [style]="isActorPanel(actor.id, 'images')
                           ? 'background: linear-gradient(135deg,#ff2a5f,#9d00c4); color: white;'
                           : 'background: rgba(255,42,95,0.08); border: 1px solid rgba(255,42,95,0.2); color: rgba(255,42,95,0.85);'">
                   <app-icon name="image" [size]="14"></app-icon> Xem Ảnh
                 </button>
-                <button (click)="store.openActorPanel(actor.id, 'links', true); $event.stopPropagation()"
+                <button (click)="store.openActorPanel(actor.id, 'links'); $event.stopPropagation()"
                         class="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
                         [style]="isActorPanel(actor.id, 'links')
                           ? 'background: linear-gradient(135deg,#9d00c4,#ff2a5f); color: white;'
@@ -204,10 +192,7 @@ import { Actor, Card } from '../../models/media.models';
 
           <!-- Add Actor Dashed Card -->
           <button (click)="onAddActor()"
-                  class="glass-card flex flex-col items-center justify-center gap-3 p-5 min-h-[160px] transition-all duration-300 cursor-pointer"
-                  style="border-style: dashed; border-color: rgba(255,42,95,0.15);"
-                  onmouseenter="this.style.borderColor='rgba(255,42,95,0.4)'; this.style.background='rgba(255,42,95,0.05)';"
-                  onmouseleave="this.style.borderColor='rgba(255,42,95,0.15)'; this.style.background='rgba(20,20,20,0.6)';">
+                  class="glass-card flex flex-col items-center justify-center gap-3 p-5 min-h-[160px] transition-all duration-300 cursor-pointer border-dashed border-[#ff2a5f]/15 hover:border-[#ff2a5f]/40 hover:bg-[#ff2a5f]/5">
             <div class="w-10 h-10 rounded-full flex items-center justify-center"
                  style="background: rgba(255,42,95,0.08); border: 1px solid rgba(255,42,95,0.2);">
               <app-icon name="plus" [size]="20" style="color: rgba(255,42,95,0.6);"></app-icon>
@@ -222,61 +207,11 @@ import { Actor, Card } from '../../models/media.models';
             <app-icon name="users" [size]="28" style="color: rgba(255,42,95,0.3);"></app-icon>
           </div>
           <p class="text-muted text-sm">
-            {{ hasActiveFilters() ? 'Không có diễn viên nào khớp bộ lọc đang chọn' : 'Chưa có diễn viên nào trong vùng này' }}
+            {{ hasActiveFilters() ? 'Không có diễn viên nào khớp bộ lọc hoặc từ khóa đang chọn' : 'Chưa có diễn viên nào trong vùng này' }}
           </p>
           <button (click)="onAddActor()" class="btn-primary px-6 py-2.5 text-sm flex items-center gap-2">
             <app-icon name="plus" [size]="16"></app-icon> Thêm Diễn Viên
           </button>
-        </div>
-      }
-
-      <!-- Optional Filmography Panel (toggled when clicking film count on an Actor Card) -->
-      @if (store.activeActor(); as actor) {
-        <div class="flex flex-col gap-4 pt-2">
-          <div class="flex items-center gap-2">
-            <div class="flex-1 h-px" style="background:linear-gradient(90deg,rgba(255,42,95,0.3),transparent);"></div>
-            <span class="text-xs text-muted tracking-widest uppercase px-2">Phim của {{ actor.name }}</span>
-            <div class="flex-1 h-px" style="background:linear-gradient(270deg,rgba(157,0,196,0.3),transparent);"></div>
-            <button (click)="store.setActiveActor(null)"
-                    title="Đóng danh sách phim"
-                    class="w-6 h-6 rounded-lg flex items-center justify-center text-muted hover:text-white cursor-pointer">
-              <app-icon name="x" [size]="14"></app-icon>
-            </button>
-          </div>
-
-          @if (store.activeActorCards().length > 0) {
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              @for (card of store.activeActorCards(); track card.id) {
-                <div class="glass-card-hover relative flex flex-col p-4 gap-3 group">
-                  @if (card.images[0]; as poster) {
-                    <div class="relative w-full h-32 rounded-xl overflow-hidden cursor-pointer"
-                         (click)="store.openLightbox([poster], 0)">
-                      <img [src]="poster.url" [alt]="card.title"
-                           class="w-full h-full object-cover" (error)="onImgError($event)" />
-                    </div>
-                  }
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <h4 class="font-display font-semibold text-sm text-white truncate">{{ card.title }}</h4>
-                      @if (card.categoryName) {
-                        <span class="text-[11px]" style="color:rgba(255,42,95,0.8);">{{ card.categoryName }}</span>
-                      }
-                    </div>
-                    @if (!store.deleteMode()) {
-                      <button (click)="onEditCard(card)"
-                              class="opacity-0 group-hover:opacity-100 w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-white cursor-pointer">
-                        <app-icon name="edit" [size]="13"></app-icon>
-                      </button>
-                    }
-                  </div>
-                </div>
-              }
-            </div>
-          } @else {
-            <div class="glass-card p-6 text-center">
-              <p class="text-xs text-muted">Chưa có phim nào của diễn viên {{ actor.name }}</p>
-            </div>
-          }
         </div>
       }
     </div>
@@ -297,7 +232,6 @@ export class ActorsViewComponent {
       return;
     }
     this.store.activeMedia.set({ targetType: 'actor', targetId: actorId, panel: 'links' });
-    this.store.scrollToMediaPanel();
   }
 
   isActorPanel(actorId: string, panel: 'images' | 'links'): boolean {
@@ -308,7 +242,8 @@ export class ActorsViewComponent {
   hasActiveFilters(): boolean {
     return (
       this.store.selectedActorTagIds().length > 0 ||
-      this.store.selectedActorCategoryIds().length > 0
+      this.store.selectedActorCategoryIds().length > 0 ||
+      this.store.searchQuery().trim().length > 0
     );
   }
 
@@ -339,12 +274,16 @@ export class ActorsViewComponent {
   getActorFilmCategories(actorId: string) {
     const seen = new Map<string, { id: string; name: string; regionId: string }>();
     for (const card of this.store.allCards()) {
-      if (card.actors.some((a) => a.id === actorId) && !seen.has(card.categoryId)) {
-        seen.set(card.categoryId, {
-          id: card.categoryId,
-          name: card.categoryName ?? '',
-          regionId: card.regionId,
-        });
+      if (card.actors.some((a) => a.id === actorId)) {
+        for (const cat of card.categories) {
+          if (!seen.has(cat.id)) {
+            seen.set(cat.id, {
+              id: cat.id,
+              name: cat.name,
+              regionId: card.regionId,
+            });
+          }
+        }
       }
     }
     return Array.from(seen.values());
@@ -370,13 +309,5 @@ export class ActorsViewComponent {
       entityId: id,
       initialValue: name,
     });
-  }
-
-  onEditCard(card: Card) {
-    this.store.openModal({ type: 'edit-card', title: 'Chỉnh Sửa Phim', card });
-  }
-
-  onImgError(e: Event) {
-    (e.target as HTMLImageElement).style.display = 'none';
   }
 }

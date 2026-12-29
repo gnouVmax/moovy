@@ -3,9 +3,9 @@ import {
   Region,
   Category,
   Card,
+  CardCategoryRef,
   Actor,
   ActorTag,
-  ActorFilmLink,
   FilmMoment,
   MediaImage,
   MediaLink,
@@ -37,6 +37,10 @@ interface DbCardActor {
   actor_id: string;
 }
 
+interface DbCardCategory {
+  category_id: string;
+}
+
 interface DbCardMoment {
   id: string;
   timestamp_label: string;
@@ -55,6 +59,7 @@ interface DbCard {
   film_card_links: DbCardLink[] | null;
   film_card_moments: DbCardMoment[] | null;
   film_card_actors: DbCardActor[] | null;
+  film_card_categories: DbCardCategory[] | null;
 }
 
 interface DbCategory {
@@ -105,7 +110,9 @@ export interface ActorPayload {
 
 export interface CardUpdatePayload {
   title: string;
-  categoryId: string;
+  regionId?: string;
+  categoryIds: string[];
+  newCategoryNames?: string[];
   actorIds: string[];
   newActorNames?: string[];
   posterUrl?: string | null;
@@ -129,13 +136,12 @@ export class StoreService {
   actorTags = signal<ActorTag[]>([]);
   activeRegionId = signal<string | null>(null);
 
-  // Multi-select filters for Films tab
+  // Multi-select filters & search
+  searchQuery = signal<string>('');
   selectedCategoryIds = signal<string[]>([]);
   selectedFilmActorTagIds = signal<string[]>([]);
-  filterActorId = signal<string | null>(null);
 
   // Multi-select filters for Actors tab
-  activeActorId = signal<string | null>(null);
   selectedActorTagIds = signal<string[]>([]);
   selectedActorCategoryIds = signal<string[]>([]);
 
@@ -173,12 +179,12 @@ export class StoreService {
   activeRegionCards = computed(() => {
     const region = this.activeRegion();
     if (!region) return [];
+    const allRegionCards = region.categories.flatMap((c) => c.cards);
     const selectedCats = this.selectedCategoryIds();
-    const cats =
-      selectedCats.length === 0
-        ? region.categories
-        : region.categories.filter((c) => selectedCats.includes(c.id));
-    return cats.flatMap((c) => c.cards);
+    if (selectedCats.length === 0) return allRegionCards;
+    return allRegionCards.filter((card) =>
+      card.categoryIds.some((cid) => selectedCats.includes(cid))
+    );
   });
 
   suggestedFilmActorTagIds = computed(() => {
@@ -201,28 +207,21 @@ export class StoreService {
         c.actors.some((actor) => tagIds.every((tid) => actor.tags.some((t) => t.id === tid)))
       );
     }
-    const actorFilter = this.filterActorId();
-    if (actorFilter) {
-      cards = cards.filter((c) => c.actors.some((a) => a.id === actorFilter));
-    }
-    return cards;
-  });
-
-  activeCategoryActors = computed(() => {
-    let cards = this.activeRegionCards();
-    const tagIds = this.selectedFilmActorTagIds();
-    if (tagIds.length > 0) {
-      cards = cards.filter((c) =>
-        c.actors.some((actor) => tagIds.every((tid) => actor.tags.some((t) => t.id === tid)))
+    const q = this.searchQuery().trim().toLocaleLowerCase('vi-VN');
+    if (q) {
+      cards = cards.filter(
+        (c) =>
+          c.title.toLocaleLowerCase('vi-VN').includes(q) ||
+          c.categories.some((cat) => cat.name.toLocaleLowerCase('vi-VN').includes(q)) ||
+          c.actors.some((a) => a.name.toLocaleLowerCase('vi-VN').includes(q)) ||
+          c.moments.some(
+            (m) =>
+              (m.note?.toLocaleLowerCase('vi-VN').includes(q) ?? false) ||
+              m.timestampLabel.toLocaleLowerCase('vi-VN').includes(q)
+          )
       );
     }
-    const map = new Map<string, Actor>();
-    for (const card of cards) {
-      for (const actor of card.actors) {
-        if (!map.has(actor.id)) map.set(actor.id, actor);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    return cards;
   });
 
   allCards = computed(() =>
@@ -243,7 +242,10 @@ export class StoreService {
   activeRegionActors = computed(() => {
     const region = this.activeRegion();
     if (!region) return this.actors();
-    return this.actors().filter((a) => a.regionId === region.id);
+    const validRegionIds = new Set(this.regions().map((r) => r.id));
+    return this.actors().filter(
+      (a) => a.regionId === region.id || !a.regionId || !validRegionIds.has(a.regionId)
+    );
   });
 
   filteredRegionActors = computed(() => {
@@ -256,9 +258,18 @@ export class StoreService {
     if (catIds.length > 0) {
       const cards = this.allCards();
       list = list.filter((a) =>
-        catIds.every((cid) =>
-          cards.some((card) => card.categoryId === cid && card.actors.some((ca) => ca.id === a.id))
+        catIds.some((cid) =>
+          cards.some((card) => card.categoryIds.includes(cid) && card.actors.some((ca) => ca.id === a.id))
         )
+      );
+    }
+    const q = this.searchQuery().trim().toLocaleLowerCase('vi-VN');
+    if (q) {
+      list = list.filter(
+        (a) =>
+          a.name.toLocaleLowerCase('vi-VN').includes(q) ||
+          (a.note?.toLocaleLowerCase('vi-VN').includes(q) ?? false) ||
+          a.tags.some((t) => t.name.toLocaleLowerCase('vi-VN').includes(q))
       );
     }
     return list;
@@ -270,69 +281,6 @@ export class StoreService {
       return this.actorTags().find((t) => t.id === selected[0]) ?? null;
     }
     return null;
-  });
-
-  activeActor = computed(() => {
-    const id = this.activeActorId();
-    if (!id) return null;
-    return this.filteredRegionActors().find((a) => a.id === id) ?? null;
-  });
-
-  activeActorCards = computed(() => {
-    const actor = this.activeActor();
-    if (!actor) return [];
-    let cards = this.allCards().filter((c) => c.actors.some((a) => a.id === actor.id));
-    const catIds = this.selectedActorCategoryIds();
-    if (catIds.length > 0) {
-      cards = cards.filter((c) => catIds.includes(c.categoryId));
-    }
-    return cards;
-  });
-
-  derivedCategoriesForActiveActor = computed(() => {
-    const actor = this.activeActor();
-    if (!actor) return [];
-    const seen = new Map<
-      string,
-      { id: string; name: string; regionId: string; regionName: string }
-    >();
-    for (const card of this.allCards()) {
-      if (card.actors.some((a) => a.id === actor.id) && !seen.has(card.categoryId)) {
-        seen.set(card.categoryId, {
-          id: card.categoryId,
-          name: card.categoryName ?? '',
-          regionId: card.regionId,
-          regionName: card.regionName ?? '',
-        });
-      }
-    }
-    return Array.from(seen.values());
-  });
-
-  suggestedSimilarActors = computed(() => {
-    const active = this.activeActor();
-    if (!active) return [];
-    const activeTagIds = new Set(active.tags.map((t) => t.id));
-    const activeCatIds = new Set(this.derivedCategoriesForActiveActor().map((c) => c.id));
-    const allCards = this.allCards();
-
-    return this.activeRegionActors()
-      .filter((a) => a.id !== active.id)
-      .map((a) => {
-        const sharedTags = a.tags.filter((t) => activeTagIds.has(t.id)).length;
-        const aCatIds = new Set(
-          allCards.filter((c) => c.actors.some((ca) => ca.id === a.id)).map((c) => c.categoryId)
-        );
-        let sharedCats = 0;
-        aCatIds.forEach((cid) => {
-          if (activeCatIds.has(cid)) sharedCats++;
-        });
-        return { actor: a, score: sharedTags * 2 + sharedCats };
-      })
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 6)
-      .map((x) => x.actor);
   });
 
   activePanelCard = computed(() => {
@@ -352,25 +300,6 @@ export class StoreService {
     if (!actor) return [];
     return this.allCards().filter((c) => c.actors.some((a) => a.id === actor.id));
   });
-
-  activePanelActorLinks = computed((): ActorFilmLink[] => {
-    const cards = this.activePanelActorCards();
-    return cards.flatMap((card) =>
-      card.links.map((link) => ({
-        id: link.id,
-        label: link.label,
-        href: link.href,
-        cardId: card.id,
-        cardTitle: card.title,
-      }))
-    );
-  });
-
-  getActorLinkCount(actorId: string): number {
-    return this.allCards()
-      .filter((c) => c.actors.some((a) => a.id === actorId))
-      .reduce((sum, c) => sum + c.links.length, 0);
-  }
 
   constructor() {
     effect(() => {
@@ -394,19 +323,124 @@ export class StoreService {
             JSON.stringify({ regions, actors, actorTags })
           );
         } catch {
-          // Ignore quota errors in local test mode
+          this.errorMessage.set(
+            'Bộ nhớ trình duyệt (localStorage) đã đầy trong chế độ Local Test. Hãy xóa bớt ảnh hoặc dùng URL ảnh để tránh mất dữ liệu khi tải lại trang.'
+          );
         }
       });
     }
   }
 
   private fileToDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
+    const readRaw = () =>
+      new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+
+    // Skip canvas compression for SVG / GIF so vector & animation stay intact
+    if (file.type === 'image/svg+xml' || file.type === 'image/gif') {
+      return readRaw();
+    }
+
+    return new Promise<string>((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1200;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            readRaw().then(resolve, reject);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          URL.revokeObjectURL(objectUrl);
+          resolve(dataUrl);
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          readRaw().then(resolve, reject);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        readRaw().then(resolve, reject);
+      };
+      img.src = objectUrl;
     });
+  }
+
+  normalizeUrl(raw: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^[a-zA-Z][a-zA-Z\d+\-.]*:\/\//.test(trimmed)) return trimmed;
+    return `https://${trimmed}`;
+  }
+
+  deriveTitleFromUrl(rawUrl: string): string {
+    const normalized = this.normalizeUrl(rawUrl);
+    if (!normalized) return '';
+    try {
+      const url = new URL(normalized);
+
+      // 1. Query-param video/film IDs (e.g. YouTube ?v=oIsCnxzssVA)
+      for (const key of ['v', 'vid', 'id', 'code', 'movie', 'film']) {
+        const val = url.searchParams.get(key)?.trim();
+        if (val) return val.toLocaleUpperCase('vi-VN');
+      }
+
+      // 2. Meaningful last path segment
+      const genericSegments = new Set(['watch', 'play', 'embed', 'video', 'videos', 'movie', 'movies', 'film', 'films', 'tag', 'title', 'detail', 'index']);
+      const segments = url.pathname
+        .split('/')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      let candidate = '';
+      for (let i = segments.length - 1; i >= 0; i--) {
+        const cleaned = segments[i].replace(/\.(html?|php|aspx?|jsp|mp4|mkv|webm)$/i, '');
+        if (cleaned && !genericSegments.has(cleaned.toLowerCase())) {
+          candidate = cleaned;
+          break;
+        }
+      }
+
+      if (candidate) {
+        try {
+          candidate = decodeURIComponent(candidate);
+        } catch {
+          // keep raw if malformed URI encoding
+        }
+
+        // Preserve alphanumeric code patterns like ABC-123 or single-token IDs like oIsCnxzssVA / tt5311514
+        if (/^[a-zA-Z]{1,8}[-_]\d{2,8}$/.test(candidate) || !/[-_\s+]/.test(candidate)) {
+          return candidate.toLocaleUpperCase('vi-VN');
+        }
+
+        const words = candidate.replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (words) {
+          return words.toLocaleUpperCase('vi-VN');
+        }
+      }
+
+      // 3. Fallback to hostname without www.
+      return url.hostname.replace(/^www\./i, '').toLocaleUpperCase('vi-VN');
+    } catch {
+      return '';
+    }
   }
 
   private resetState() {
@@ -415,10 +449,9 @@ export class StoreService {
     this.actors.set([]);
     this.actorTags.set([]);
     this.activeRegionId.set(null);
+    this.searchQuery.set('');
     this.selectedCategoryIds.set([]);
     this.selectedFilmActorTagIds.set([]);
-    this.filterActorId.set(null);
-    this.activeActorId.set(null);
     this.selectedActorTagIds.set([]);
     this.selectedActorCategoryIds.set([]);
     this.activeMedia.set(null);
@@ -450,17 +483,23 @@ export class StoreService {
     this.activeMedia.set(null);
   }
 
+  setSearchQuery(query: string) {
+    this.searchQuery.set(query);
+  }
+
+  clearSearch() {
+    this.searchQuery.set('');
+  }
+
   toggleCategoryFilter(categoryId: string) {
     this.selectedCategoryIds.update((list) =>
       list.includes(categoryId) ? list.filter((id) => id !== categoryId) : [...list, categoryId]
     );
-    this.filterActorId.set(null);
     this.activeMedia.set(null);
   }
 
   clearCategoryFilter() {
     this.selectedCategoryIds.set([]);
-    this.filterActorId.set(null);
     this.activeMedia.set(null);
   }
 
@@ -468,17 +507,11 @@ export class StoreService {
     this.selectedFilmActorTagIds.update((list) =>
       list.includes(tagId) ? list.filter((id) => id !== tagId) : [...list, tagId]
     );
-    this.filterActorId.set(null);
     this.activeMedia.set(null);
   }
 
   clearFilmActorTagFilter() {
     this.selectedFilmActorTagIds.set([]);
-    this.filterActorId.set(null);
-  }
-
-  setFilterActor(actorId: string | null) {
-    this.filterActorId.set(this.filterActorId() === actorId ? null : actorId);
   }
 
   toggleActorTagFilter(tagId: string) {
@@ -507,21 +540,21 @@ export class StoreService {
 
   openActorProfile(actorId: string) {
     const actor = this.actors().find((a) => a.id === actorId);
-    if (actor?.regionId) {
+    if (actor?.regionId && this.regions().some((r) => r.id === actor.regionId)) {
       this.activeRegionId.set(actor.regionId);
     }
     this.selectedActorTagIds.set([]);
     this.selectedActorCategoryIds.set([]);
-    this.activeActorId.set(actorId);
+    this.searchQuery.set('');
     this.activeTab.set('actors');
-    this.activeMedia.set(null);
+    this.activeMedia.set({ targetType: 'actor', targetId: actorId, panel: 'links' });
   }
 
   openFilmCategory(regionId: string, categoryId: string) {
     this.activeRegionId.set(regionId);
     this.selectedCategoryIds.set([categoryId]);
     this.selectedFilmActorTagIds.set([]);
-    this.filterActorId.set(null);
+    this.searchQuery.set('');
     this.activeTab.set('films');
     this.activeMedia.set(null);
   }
@@ -646,9 +679,6 @@ export class StoreService {
             images: a.images.filter((img) => !delActorImgs.has(img.id)),
           }))
       );
-      if (this.activeActorId() && delActors.has(this.activeActorId()!)) {
-        this.activeActorId.set(null);
-      }
     }
     this.regions.update((regs) =>
       regs
@@ -661,19 +691,25 @@ export class StoreService {
               ...c,
               cards: c.cards
                 .filter((card) => !delCards.has(card.id))
-                .map((card) => ({
-                  ...card,
-                  images: card.images.filter((img) => !delImgs.has(img.id)),
-                  links: card.links.filter((l) => !delLinks.has(l.id)),
-                  moments: card.moments.filter((m) => !delMoments.has(m.id)),
-                  actors: card.actors
-                    .filter((a) => !delActors.has(a.id))
-                    .map((a) => ({
-                      ...a,
-                      tags: a.tags.filter((t) => !delTags.has(t.id)),
-                      images: a.images.filter((img) => !delActorImgs.has(img.id)),
-                    })),
-                })),
+                .map((card) => {
+                  const nextCatIds = card.categoryIds.filter((cid) => !delCats.has(cid));
+                  const nextCats = card.categories.filter((cat) => !delCats.has(cat.id));
+                  return {
+                    ...card,
+                    categoryIds: nextCatIds.length > 0 ? nextCatIds : [card.categoryId],
+                    categories: nextCats,
+                    images: card.images.filter((img) => !delImgs.has(img.id)),
+                    links: card.links.filter((l) => !delLinks.has(l.id)),
+                    moments: card.moments.filter((m) => !delMoments.has(m.id)),
+                    actors: card.actors
+                      .filter((a) => !delActors.has(a.id))
+                      .map((a) => ({
+                        ...a,
+                        tags: a.tags.filter((t) => !delTags.has(t.id)),
+                        images: a.images.filter((img) => !delActorImgs.has(img.id)),
+                      })),
+                  };
+                }),
             })),
         }))
     );
@@ -745,9 +781,36 @@ export class StoreService {
           const parsed = JSON.parse(raw);
           this.actorTags.set(parsed.actorTags ?? []);
           this.actors.set(parsed.actors ?? []);
-          this.regions.set(parsed.regions ?? []);
-          if ((parsed.regions ?? []).length > 0 && !this.activeRegionId()) {
-            this.activeRegionId.set(parsed.regions[0].id);
+          const rawRegions: Region[] = parsed.regions ?? [];
+          const normalizedRegions: Region[] = rawRegions.map((r) => {
+            const catNameMap = new Map(r.categories.map((c) => [c.id, c.name]));
+            return {
+              ...r,
+              categories: r.categories.map((c) => ({
+                ...c,
+                cards: c.cards.map((card) => {
+                  const rawIds =
+                    Array.isArray(card.categoryIds) && card.categoryIds.length > 0
+                      ? card.categoryIds
+                      : [card.categoryId || c.id];
+                  const uniqueIds = Array.from(new Set(rawIds));
+                  const cats: CardCategoryRef[] = uniqueIds
+                    .map((id) => ({ id, name: catNameMap.get(id) ?? (id === c.id ? c.name : '') }))
+                    .filter((x) => !!x.name);
+                  return {
+                    ...card,
+                    categoryId: uniqueIds[0],
+                    categoryIds: uniqueIds,
+                    categories: cats.length > 0 ? cats : [{ id: c.id, name: c.name }],
+                    categoryName: cats[0]?.name ?? c.name,
+                  };
+                }),
+              })),
+            };
+          });
+          this.regions.set(normalizedRegions);
+          if (normalizedRegions.length > 0 && !this.activeRegionId()) {
+            this.activeRegionId.set(normalizedRegions[0].id);
           }
         } else {
           this.actorTags.set([]);
@@ -787,7 +850,8 @@ export class StoreService {
                 film_card_images ( id, url, storage_path, caption, created_at ),
                 film_card_links ( id, label, href, created_at ),
                 film_card_moments ( id, timestamp_label, image_url, storage_path, note, created_at ),
-                film_card_actors ( actor_id )
+                film_card_actors ( actor_id ),
+                film_card_categories ( category_id )
               )
             )
           `)
@@ -869,11 +933,6 @@ export class StoreService {
         this.activeRegionId.set(null);
         this.selectedCategoryIds.set([]);
       }
-
-      const regActors = this.filteredRegionActors();
-      if (this.activeActorId() && !regActors.some((a) => a.id === this.activeActorId())) {
-        this.activeActorId.set(null);
-      }
     } finally {
       this.loading.set(false);
     }
@@ -883,56 +942,68 @@ export class StoreService {
     const byCreatedAt = <T extends { created_at: string }>(arr: T[] | null | undefined): T[] =>
       [...(arr ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
 
-    return byCreatedAt(rows).map((r) => ({
-      id: r.id,
-      name: r.name,
-      categories: byCreatedAt(r.film_categories).map(
-        (c): Category => ({
-          id: c.id,
-          name: c.name,
-          regionId: r.id,
-          mappedActorTags: [],
-          cards: byCreatedAt(c.film_cards).map(
-            (card): Card => ({
-              id: card.id,
-              title: card.title,
-              categoryId: c.id,
-              regionId: r.id,
-              regionName: r.name,
-              categoryName: c.name,
-              color: card.color ?? '#ff2a5f',
-              images: byCreatedAt(card.film_card_images).map(
-                (img): MediaImage => ({
-                  id: img.id,
-                  url: img.url,
-                  storagePath: img.storage_path,
-                  caption: img.caption ?? undefined,
-                })
-              ),
-              links: byCreatedAt(card.film_card_links).map(
-                (link): MediaLink => ({
-                  id: link.id,
-                  label: link.label,
-                  href: link.href,
-                })
-              ),
-              moments: byCreatedAt(card.film_card_moments).map(
-                (m): FilmMoment => ({
-                  id: m.id,
-                  timestampLabel: m.timestamp_label,
-                  imageUrl: m.image_url,
-                  storagePath: m.storage_path,
-                  note: m.note,
-                })
-              ),
-              actors: (card.film_card_actors ?? [])
-                .map((ca) => actorMap.get(ca.actor_id))
-                .filter((a): a is Actor => !!a),
-            })
-          ),
-        })
-      ),
-    }));
+    return byCreatedAt(rows).map((r) => {
+      const catNameMap = new Map((r.film_categories ?? []).map((cat) => [cat.id, cat.name]));
+      return {
+        id: r.id,
+        name: r.name,
+        categories: byCreatedAt(r.film_categories).map(
+          (c): Category => ({
+            id: c.id,
+            name: c.name,
+            regionId: r.id,
+            cards: byCreatedAt(c.film_cards).map((card): Card => {
+              const linkedIds = (card.film_card_categories ?? [])
+                .map((cc) => cc.category_id)
+                .filter((cid) => catNameMap.has(cid));
+              const uniqueCatIds = Array.from(new Set([c.id, ...linkedIds]));
+              const catRefs: CardCategoryRef[] = uniqueCatIds.map((cid) => ({
+                id: cid,
+                name: catNameMap.get(cid) ?? c.name,
+              }));
+              return {
+                id: card.id,
+                title: card.title,
+                categoryId: c.id,
+                categoryIds: uniqueCatIds,
+                categories: catRefs,
+                regionId: r.id,
+                regionName: r.name,
+                categoryName: c.name,
+                color: card.color ?? '#ff2a5f',
+                images: byCreatedAt(card.film_card_images).map(
+                  (img): MediaImage => ({
+                    id: img.id,
+                    url: img.url,
+                    storagePath: img.storage_path,
+                    caption: img.caption ?? undefined,
+                  })
+                ),
+                links: byCreatedAt(card.film_card_links).map(
+                  (link): MediaLink => ({
+                    id: link.id,
+                    label: link.label,
+                    href: link.href,
+                  })
+                ),
+                moments: byCreatedAt(card.film_card_moments).map(
+                  (m): FilmMoment => ({
+                    id: m.id,
+                    timestampLabel: m.timestamp_label,
+                    imageUrl: m.image_url,
+                    storagePath: m.storage_path,
+                    note: m.note,
+                  })
+                ),
+                actors: (card.film_card_actors ?? [])
+                  .map((ca) => actorMap.get(ca.actor_id))
+                  .filter((a): a is Actor => !!a),
+              };
+            }),
+          })
+        ),
+      };
+    });
   }
 
   // ── Seed Sample Data ────────────────────────────────────────────────────────
@@ -953,12 +1024,13 @@ export class StoreService {
             id: catId,
             name: 'Tình Cảm',
             regionId,
-            mappedActorTags: [],
             cards: [
               {
                 id: cardId,
                 title: 'Your Name',
                 categoryId: catId,
+                categoryIds: [catId],
+                categories: [{ id: catId, name: 'Tình Cảm' }],
                 regionId,
                 regionName: 'Châu Á',
                 categoryName: 'Tình Cảm',
@@ -990,6 +1062,12 @@ export class StoreService {
       .from('film_cards')
       .insert({ id: cardId, user_id: user.id, category_id: catId, title: 'Your Name', color: '#ff2a5f' });
     if (cardErr) return this.handleSyncError('Tạo dữ liệu mẫu thất bại', cardErr);
+
+    await this.supabase.from('film_card_categories').insert({
+      user_id: user.id,
+      card_id: cardId,
+      category_id: catId,
+    });
 
     await this.supabase.from('film_card_links').insert({
       id: linkId,
@@ -1090,6 +1168,71 @@ export class StoreService {
     return { resolvedActors: Array.from(finalMap.values()), newRows };
   }
 
+  private prepareCategoriesOptimistically(
+    categoryIds: string[] = [],
+    newCategoryNames: string[] = [],
+    regionId: string | null = null
+  ): {
+    resolvedCategories: CardCategoryRef[];
+    newRows: { id: string; name: string; regionId: string }[];
+    targetRegionId: string;
+  } {
+    const targetRegion =
+      this.regions().find((r) => r.id === regionId) ?? this.activeRegion() ?? this.regions()[0];
+    const targetRegionId = targetRegion?.id ?? regionId ?? '';
+    const regionCats = targetRegion?.categories ?? [];
+
+    const existingById = new Map(regionCats.map((c) => [c.id, c]));
+    const existingByLower = new Map(
+      regionCats.map((c) => [c.name.trim().toLocaleLowerCase('vi-VN'), c])
+    );
+
+    const finalMap = new Map<string, CardCategoryRef>();
+    for (const id of categoryIds) {
+      const c = existingById.get(id);
+      if (c) finalMap.set(c.id, { id: c.id, name: c.name });
+    }
+
+    const newRows: { id: string; name: string; regionId: string }[] = [];
+    for (const raw of newCategoryNames) {
+      const clean = raw.trim().replace(/\s+/g, ' ');
+      if (!clean || !targetRegionId) continue;
+      const lower = clean.toLocaleLowerCase('vi-VN');
+      const existing = existingByLower.get(lower);
+      if (existing) {
+        finalMap.set(existing.id, { id: existing.id, name: existing.name });
+      } else {
+        const created = { id: crypto.randomUUID(), name: clean, regionId: targetRegionId };
+        finalMap.set(created.id, { id: created.id, name: created.name });
+        existingByLower.set(lower, { id: created.id, name: created.name, regionId: targetRegionId, cards: [] });
+        newRows.push(created);
+      }
+    }
+
+    if (newRows.length > 0 && targetRegionId) {
+      this.regions.update((regs) =>
+        regs.map((r) =>
+          r.id !== targetRegionId
+            ? r
+            : {
+                ...r,
+                categories: [
+                  ...r.categories,
+                  ...newRows.map((c): Category => ({
+                    id: c.id,
+                    name: c.name,
+                    regionId: r.id,
+                    cards: [],
+                  })),
+                ],
+              }
+        )
+      );
+    }
+
+    return { resolvedCategories: Array.from(finalMap.values()), newRows, targetRegionId };
+  }
+
   // ── Actor Tags ──────────────────────────────────────────────────────────────
   async addActorTag(name: string) {
     const user = this.auth.user();
@@ -1154,9 +1297,7 @@ export class StoreService {
     this.selectedFilmActorTagIds.set([]);
     this.selectedActorTagIds.set([]);
     this.selectedActorCategoryIds.set([]);
-    this.activeActorId.set(null);
     this.activeMedia.set(null);
-    this.filterActorId.set(null);
   }
 
   async addRegion(name: string) {
@@ -1219,7 +1360,7 @@ export class StoreService {
               ...r,
               categories: [
                 ...r.categories,
-                { id, name: clean, regionId: r.id, cards: [], mappedActorTags: [] },
+                { id, name: clean, regionId: r.id, cards: [] },
               ],
             }
       )
@@ -1240,15 +1381,17 @@ export class StoreService {
     this.regions.update((regs) =>
       regs.map((r) => ({
         ...r,
-        categories: r.categories.map((c) =>
-          c.id !== id
-            ? c
-            : {
-                ...c,
-                name: clean,
-                cards: c.cards.map((card) => ({ ...card, categoryName: clean })),
-              }
-        ),
+        categories: r.categories.map((c) => ({
+          ...c,
+          name: c.id === id ? clean : c.name,
+          cards: c.cards.map((card) => ({
+            ...card,
+            categoryName: card.categoryId === id ? clean : card.categoryName,
+            categories: card.categories.map((cat) =>
+              cat.id === id ? { ...cat, name: clean } : cat
+            ),
+          })),
+        })),
       }))
     );
 
@@ -1263,18 +1406,30 @@ export class StoreService {
   // ── Card ─────────────────────────────────────────────────────────────────────
   async addCard(
     title: string,
-    categoryId: string,
+    categoryIds: string[],
     actorIds: string[] = [],
     newActorNames: string[] = [],
     posterUrl?: string | null,
     posterFile?: File | null,
-    filmUrl?: string | null
+    filmUrl?: string | null,
+    newCategoryNames: string[] = [],
+    regionId?: string | null
   ) {
     const user = this.auth.user();
     const clean = title.trim();
-    const targetCatId =
-      categoryId || this.activeCategory()?.id || this.activeRegion()?.categories[0]?.id;
-    if (!user || !targetCatId || !clean) return;
+    if (!user || !clean) return;
+
+    const { resolvedCategories, newRows: newCategories, targetRegionId } =
+      this.prepareCategoriesOptimistically(categoryIds, newCategoryNames, regionId ?? null);
+
+    let finalCategories = resolvedCategories;
+    if (finalCategories.length === 0) {
+      const fallbackCat = this.activeCategory() ?? this.activeRegion()?.categories[0];
+      if (!fallbackCat) return;
+      finalCategories = [{ id: fallbackCat.id, name: fallbackCat.name }];
+    }
+    const finalCatIds = finalCategories.map((c) => c.id);
+    const targetCatId = finalCatIds[0];
 
     const cardId = crypto.randomUUID();
     let finalPosterUrl = posterUrl?.trim() || null;
@@ -1299,8 +1454,7 @@ export class StoreService {
       }
     }
 
-    const targetMeta = this.allCategories().find((c) => c.id === targetCatId);
-    const targetRegionId = targetMeta?.regionId ?? this.activeRegion()?.id ?? '';
+    const regionName = this.regions().find((r) => r.id === targetRegionId)?.name;
     const { resolvedActors, newRows: newActors } = this.prepareActorsOptimistically(
       actorIds,
       newActorNames,
@@ -1312,7 +1466,7 @@ export class StoreService {
     const posterImg: MediaImage | null = finalPosterUrl
       ? { id: crypto.randomUUID(), url: finalPosterUrl, storagePath: posterStoragePath }
       : null;
-    const cleanFilmUrl = filmUrl?.trim() || '';
+    const cleanFilmUrl = this.normalizeUrl(filmUrl ?? '');
     const singleLink: MediaLink | null = cleanFilmUrl
       ? { id: crypto.randomUUID(), label: 'Link phim', href: cleanFilmUrl }
       : null;
@@ -1321,9 +1475,11 @@ export class StoreService {
       id: cardId,
       title: clean,
       categoryId: targetCatId,
+      categoryIds: finalCatIds,
+      categories: finalCategories,
       regionId: targetRegionId,
-      regionName: targetMeta?.regionName,
-      categoryName: targetMeta?.name,
+      regionName,
+      categoryName: finalCategories[0]?.name,
       color,
       images: posterImg ? [posterImg] : [],
       links: singleLink ? [singleLink] : [],
@@ -1343,6 +1499,18 @@ export class StoreService {
 
     // Background batched sync
     if (this.isLocalMode) return;
+    if (newCategories.length > 0) {
+      const { error: catErr } = await this.supabase.from('film_categories').insert(
+        newCategories.map((c) => ({
+          id: c.id,
+          user_id: user.id,
+          region_id: c.regionId,
+          name: c.name,
+        }))
+      );
+      if (catErr) return this.handleSyncError('Không thể tạo thể loại phim mới', catErr);
+    }
+
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_cards').insert({
         id: cardId,
@@ -1369,7 +1537,15 @@ export class StoreService {
     const firstErr = results.find((r) => r.error)?.error;
     if (firstErr) return this.handleSyncError('Không thể thêm phim', firstErr);
 
-    const childOps: PromiseLike<{ error: any }>[] = [];
+    const childOps: PromiseLike<{ error: any }>[] = [
+      this.supabase.from('film_card_categories').insert(
+        finalCatIds.map((cid) => ({
+          user_id: user.id,
+          card_id: cardId,
+          category_id: cid,
+        }))
+      ),
+    ];
     if (resolvedActors.length > 0) {
       childOps.push(
         this.supabase.from('film_card_actors').insert(
@@ -1467,7 +1643,7 @@ export class StoreService {
     let linkChanged = false;
     let newSingleLink: MediaLink | null = null;
     if (payload.filmUrl !== undefined) {
-      const trimmedFilmUrl = payload.filmUrl?.trim() || '';
+      const trimmedFilmUrl = this.normalizeUrl(payload.filmUrl ?? '');
       const currentHref = existingCard.links[0]?.href ?? '';
       if (trimmedFilmUrl !== currentHref) {
         linkChanged = true;
@@ -1480,8 +1656,18 @@ export class StoreService {
       }
     }
 
-    const targetMeta = this.allCategories().find((c) => c.id === payload.categoryId);
-    const targetRegionId = targetMeta?.regionId ?? existingCard.regionId;
+    const { resolvedCategories, newRows: newCategories, targetRegionId } =
+      this.prepareCategoriesOptimistically(
+        payload.categoryIds,
+        payload.newCategoryNames ?? [],
+        payload.regionId ?? existingCard.regionId
+      );
+    const finalCategories =
+      resolvedCategories.length > 0 ? resolvedCategories : existingCard.categories;
+    const finalCatIds = finalCategories.map((c) => c.id);
+    const primaryCatId = finalCatIds[0] ?? existingCard.categoryId;
+    const regionName =
+      this.regions().find((r) => r.id === targetRegionId)?.name ?? existingCard.regionName;
     const { resolvedActors, newRows: newActors } = this.prepareActorsOptimistically(
       payload.actorIds,
       payload.newActorNames ?? [],
@@ -1491,10 +1677,12 @@ export class StoreService {
     const updatedCard: Card = {
       ...existingCard,
       title: clean,
-      categoryId: payload.categoryId,
+      categoryId: primaryCatId,
+      categoryIds: finalCatIds,
+      categories: finalCategories,
       regionId: targetRegionId,
-      regionName: targetMeta?.regionName ?? existingCard.regionName,
-      categoryName: targetMeta?.name ?? existingCard.categoryName,
+      regionName,
+      categoryName: finalCategories[0]?.name ?? existingCard.categoryName,
       images: nextImages,
       links: nextLinks,
       actors: resolvedActors,
@@ -1506,8 +1694,8 @@ export class StoreService {
         ...r,
         categories: r.categories.map((c) => {
           const withoutCard = c.cards.filter((card) => card.id !== cardId);
-          if (c.id === payload.categoryId) {
-            if (existingCard.categoryId === payload.categoryId) {
+          if (c.id === primaryCatId) {
+            if (existingCard.categoryId === primaryCatId) {
               return {
                 ...c,
                 cards: c.cards.map((card) => (card.id === cardId ? updatedCard : card)),
@@ -1522,12 +1710,25 @@ export class StoreService {
 
     // Background parallel sync
     if (this.isLocalMode) return;
+    if (newCategories.length > 0) {
+      const { error: catErr } = await this.supabase.from('film_categories').insert(
+        newCategories.map((c) => ({
+          id: c.id,
+          user_id: user.id,
+          region_id: c.regionId,
+          name: c.name,
+        }))
+      );
+      if (catErr) return this.handleSyncError('Không thể tạo thể loại phim mới', catErr);
+    }
+
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase
         .from('film_cards')
-        .update({ title: clean, category_id: payload.categoryId })
+        .update({ title: clean, category_id: primaryCatId })
         .eq('id', cardId),
       this.supabase.from('film_card_actors').delete().eq('card_id', cardId),
+      this.supabase.from('film_card_categories').delete().eq('card_id', cardId),
     ];
     if (posterChanged) {
       ops.push(this.supabase.from('film_card_images').delete().eq('card_id', cardId));
@@ -1555,7 +1756,15 @@ export class StoreService {
     const firstErr = results.find((r) => r.error)?.error;
     if (firstErr) return this.handleSyncError('Không thể cập nhật phim', firstErr);
 
-    const childOps: PromiseLike<{ error: any }>[] = [];
+    const childOps: PromiseLike<{ error: any }>[] = [
+      this.supabase.from('film_card_categories').insert(
+        updatedCard.categoryIds.map((cid) => ({
+          user_id: user.id,
+          card_id: cardId,
+          category_id: cid,
+        }))
+      ),
+    ];
     if (resolvedActors.length > 0) {
       childOps.push(
         this.supabase.from('film_card_actors').insert(
@@ -1597,11 +1806,6 @@ export class StoreService {
   }
 
   // ── Actor CRUD ────────────────────────────────────────────────────────────────
-  setActiveActor(id: string | null) {
-    this.activeActorId.set(this.activeActorId() === id ? null : id);
-    this.activeMedia.set(null);
-  }
-
   async addActor(payload: ActorPayload) {
     const user = this.auth.user();
     const clean = this.normalizeName(payload.name);
@@ -1803,100 +2007,10 @@ export class StoreService {
   }
 
   // ── Media ─────────────────────────────────────────────────────────────────────
-  async addImage(cardId: string, url: string, caption?: string) {
-    const user = this.auth.user();
-    const cleanUrl = url.trim();
-    if (!user || !cleanUrl) return;
-
-    const id = crypto.randomUUID();
-    const img: MediaImage = { id, url: cleanUrl, caption: caption?.trim() || undefined };
-
-    this.regions.update((regs) =>
-      regs.map((r) => ({
-        ...r,
-        categories: r.categories.map((c) => ({
-          ...c,
-          cards: c.cards.map((card) =>
-            card.id !== cardId ? card : { ...card, images: [...card.images, img] }
-          ),
-        })),
-      }))
-    );
-
-    if (this.isLocalMode) return;
-    const { error } = await this.supabase.from('film_card_images').insert({
-      id,
-      user_id: user.id,
-      card_id: cardId,
-      url: cleanUrl,
-      caption: caption?.trim() || null,
-    });
-    if (error) this.handleSyncError('Không thể thêm ảnh', error);
-  }
-
-  async uploadImage(cardId: string, file: File, caption?: string) {
-    const user = this.auth.user();
-    if (!user) return;
-
-    let publicUrl = '';
-    let storagePath: string | null = null;
-    if (this.isLocalMode) {
-      publicUrl = await this.fileToDataUrl(file);
-    } else {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const fileName = `${crypto.randomUUID()}.${ext}`;
-      storagePath = `${user.id}/${cardId}/${fileName}`;
-
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, file, { cacheControl: '3600', upsert: false });
-
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh thất bại: ${uploadError.message}`);
-        return;
-      }
-
-      publicUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
-    }
-
-    const id = crypto.randomUUID();
-    const img: MediaImage = {
-      id,
-      url: publicUrl,
-      storagePath,
-      caption: caption?.trim() || undefined,
-    };
-
-    this.regions.update((regs) =>
-      regs.map((r) => ({
-        ...r,
-        categories: r.categories.map((c) => ({
-          ...c,
-          cards: c.cards.map((card) =>
-            card.id !== cardId ? card : { ...card, images: [...card.images, img] }
-          ),
-        })),
-      }))
-    );
-
-    if (this.isLocalMode) return;
-    const { error: dbError } = await this.supabase.from('film_card_images').insert({
-      id,
-      user_id: user.id,
-      card_id: cardId,
-      url: publicUrl,
-      storage_path: storagePath,
-      caption: caption?.trim() || null,
-    });
-    if (dbError) this.handleSyncError('Lưu thông tin ảnh thất bại', dbError);
-  }
-
   async setCardSingleLink(cardId: string, href: string) {
     const user = this.auth.user();
     if (!user) return;
-    const cleanHref = href.trim();
+    const cleanHref = this.normalizeUrl(href);
     const newLink: MediaLink | null = cleanHref
       ? { id: crypto.randomUUID(), label: 'Link phim', href: cleanHref }
       : null;
@@ -1930,66 +2044,6 @@ export class StoreService {
       });
       if (insErr) this.handleSyncError('Không thể lưu link phim', insErr);
     }
-  }
-
-  async addLink(cardId: string, label: string, href: string) {
-    const user = this.auth.user();
-    const cleanLabel = label.trim();
-    const cleanHref = href.trim();
-    if (!user || !cleanLabel || !cleanHref) return;
-
-    const id = crypto.randomUUID();
-    const link: MediaLink = { id, label: cleanLabel, href: cleanHref };
-
-    this.regions.update((regs) =>
-      regs.map((r) => ({
-        ...r,
-        categories: r.categories.map((c) => ({
-          ...c,
-          cards: c.cards.map((card) =>
-            card.id !== cardId ? card : { ...card, links: [...card.links, link] }
-          ),
-        })),
-      }))
-    );
-
-    if (this.isLocalMode) return;
-    const { error } = await this.supabase.from('film_card_links').insert({
-      id,
-      user_id: user.id,
-      card_id: cardId,
-      label: cleanLabel,
-      href: cleanHref,
-    });
-    if (error) this.handleSyncError('Không thể thêm link', error);
-  }
-
-  async updateLink(linkId: string, label: string, href: string) {
-    const cleanLabel = label.trim();
-    const cleanHref = href.trim();
-    if (!cleanLabel || !cleanHref) return;
-
-    this.regions.update((regs) =>
-      regs.map((r) => ({
-        ...r,
-        categories: r.categories.map((c) => ({
-          ...c,
-          cards: c.cards.map((card) => ({
-            ...card,
-            links: card.links.map((l) =>
-              l.id !== linkId ? l : { ...l, label: cleanLabel, href: cleanHref }
-            ),
-          })),
-        })),
-      }))
-    );
-
-    if (this.isLocalMode) return;
-    const { error } = await this.supabase
-      .from('film_card_links')
-      .update({ label: cleanLabel, href: cleanHref })
-      .eq('id', linkId);
-    if (error) this.handleSyncError('Không thể sửa link', error);
   }
 
   // ── Actor Gallery Images ──────────────────────────────────────────────────────
@@ -2135,28 +2189,114 @@ export class StoreService {
     if (error) this.handleSyncError('Không thể lưu ghi chú khoảnh khắc', error);
   }
 
+  async updateCardMoment(
+    cardId: string,
+    momentId: string,
+    payload: {
+      timestampLabel: string;
+      imageUrl?: string | null;
+      file?: File | null;
+      clearImage?: boolean;
+      note?: string | null;
+    }
+  ) {
+    const user = this.auth.user();
+    if (!user) return;
+
+    const card = this.allCards().find((c) => c.id === cardId);
+    const existing = card?.moments.find((m) => m.id === momentId);
+    if (!existing) return;
+
+    const cleanTime = payload.timestampLabel.trim();
+    const cleanNote = payload.note?.trim() || null;
+    let finalImageUrl: string | null = existing.imageUrl ?? null;
+    let storagePath: string | null = existing.storagePath ?? null;
+    const oldStoragePath = existing.storagePath ?? null;
+    let removeOldStorage = false;
+
+    if (payload.file) {
+      if (this.isLocalMode) {
+        finalImageUrl = await this.fileToDataUrl(payload.file);
+        storagePath = null;
+      } else {
+        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'png';
+        storagePath = `${user.id}/${cardId}/moments/${crypto.randomUUID()}.${ext}`;
+        const { error: uploadError } = await this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
+        if (uploadError) {
+          this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadError.message}`);
+          return;
+        }
+        finalImageUrl = this.supabase.storage
+          .from(SUPABASE_CONFIG.storageBucket)
+          .getPublicUrl(storagePath).data.publicUrl;
+        if (oldStoragePath) removeOldStorage = true;
+      }
+    } else if (payload.clearImage) {
+      finalImageUrl = null;
+      storagePath = null;
+      if (oldStoragePath) removeOldStorage = true;
+    } else if (payload.imageUrl !== undefined) {
+      const trimmed = payload.imageUrl?.trim() || null;
+      if (trimmed !== (existing.imageUrl ?? null)) {
+        finalImageUrl = trimmed;
+        storagePath = null;
+        if (oldStoragePath) removeOldStorage = true;
+      }
+    }
+
+    if (!cleanTime && !finalImageUrl && !cleanNote) return;
+
+    const updated: FilmMoment = {
+      id: momentId,
+      timestampLabel: cleanTime,
+      imageUrl: finalImageUrl,
+      storagePath,
+      note: cleanNote,
+    };
+
+    this.regions.update((regs) =>
+      regs.map((r) => ({
+        ...r,
+        categories: r.categories.map((c) => ({
+          ...c,
+          cards: c.cards.map((item) =>
+            item.id !== cardId
+              ? item
+              : { ...item, moments: item.moments.map((m) => (m.id === momentId ? updated : m)) }
+          ),
+        })),
+      }))
+    );
+
+    if (this.isLocalMode) return;
+    if (removeOldStorage && oldStoragePath) {
+      this.supabase.storage.from(SUPABASE_CONFIG.storageBucket).remove([oldStoragePath]);
+    }
+    const { error } = await this.supabase
+      .from('film_card_moments')
+      .update({
+        timestamp_label: cleanTime,
+        image_url: finalImageUrl,
+        storage_path: storagePath,
+        note: cleanNote,
+      })
+      .eq('id', momentId);
+    if (error) this.handleSyncError('Không thể cập nhật ghi chú khoảnh khắc', error);
+  }
+
   // ── Panel & Lightbox ──────────────────────────────────────────────────────────
-  scrollToMediaPanel() {
-    setTimeout(() => {
-      document.getElementById('media-panel-anchor')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    }, 50);
-  }
-
-  openPanel(cardId: string, panel: 'images' | 'links', autoScroll = false) {
+  openPanel(cardId: string, panel: 'images' | 'links') {
     this.activeMedia.set({ targetType: 'card', targetId: cardId, panel });
-    if (autoScroll) this.scrollToMediaPanel();
   }
 
-  openActorPanel(actorId: string, panel: 'images' | 'links', autoScroll = false) {
+  openActorPanel(actorId: string, panel: 'images' | 'links') {
     const am = this.activeMedia();
     if (am?.targetType === 'actor' && am.targetId === actorId && am.panel === panel) {
       this.activeMedia.set(null);
     } else {
       this.activeMedia.set({ targetType: 'actor', targetId: actorId, panel });
-      if (autoScroll) this.scrollToMediaPanel();
     }
   }
 

@@ -12,10 +12,7 @@ import { StoreService } from '../../services/store.service';
       <div class="modal-backdrop" (click)="store.closeLightbox()">
         <div class="relative w-full h-full flex items-center justify-center p-4" (click)="$event.stopPropagation()">
           <button (click)="store.closeLightbox()"
-                  class="absolute top-4 right-4 z-50 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200"
-                  style="background:rgba(255,255,255,0.08); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.12); color:rgba(255,255,255,0.8);"
-                  onmouseenter="this.style.background='rgba(255,42,95,0.2)'; this.style.color='#ff2a5f';"
-                  onmouseleave="this.style.background='rgba(255,255,255,0.08)'; this.style.color='rgba(255,255,255,0.8)';">
+                  class="absolute top-4 right-4 z-50 w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer bg-white/[0.08] backdrop-blur-md border border-white/15 text-white/80 hover:bg-[#ff2a5f]/20 hover:text-[#ff2a5f]">
             <app-icon name="x" [size]="20"></app-icon>
           </button>
           <div class="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full text-xs font-medium z-50"
@@ -24,17 +21,11 @@ import { StoreService } from '../../services/store.service';
           </div>
           @if (store.lightboxImages().length > 1) {
             <button (click)="store.lightboxPrev()"
-                    class="absolute left-4 z-50 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200"
-                    style="background:rgba(255,255,255,0.06); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.1); color:rgba(255,255,255,0.7);"
-                    onmouseenter="this.style.background='rgba(255,42,95,0.15)'; this.style.color='#ff2a5f';"
-                    onmouseleave="this.style.background='rgba(255,255,255,0.06)'; this.style.color='rgba(255,255,255,0.7)';">
+                    class="absolute left-4 z-50 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer bg-white/[0.06] backdrop-blur-md border border-white/10 text-white/70 hover:bg-[#ff2a5f]/20 hover:text-[#ff2a5f]">
               <app-icon name="chevron-left" [size]="24"></app-icon>
             </button>
             <button (click)="store.lightboxNext()"
-                    class="absolute right-4 z-50 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200"
-                    style="background:rgba(255,255,255,0.06); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.1); color:rgba(255,255,255,0.7);"
-                    onmouseenter="this.style.background='rgba(255,42,95,0.15)'; this.style.color='#ff2a5f';"
-                    onmouseleave="this.style.background='rgba(255,255,255,0.06)'; this.style.color='rgba(255,255,255,0.7)';">
+                    class="absolute right-4 z-50 w-12 h-12 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer bg-white/[0.06] backdrop-blur-md border border-white/10 text-white/70 hover:bg-[#ff2a5f]/20 hover:text-[#ff2a5f]">
               <app-icon name="chevron-right" [size]="24"></app-icon>
             </button>
           }

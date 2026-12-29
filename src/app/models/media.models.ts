@@ -19,14 +19,6 @@ export interface FilmMoment {
   note?: string | null;
 }
 
-export interface ActorFilmLink {
-  id: string;
-  label: string;
-  href: string;
-  cardId: string;
-  cardTitle: string;
-}
-
 export interface ActorTag {
   id: string;
   name: string;
@@ -43,10 +35,17 @@ export interface Actor {
   images: MediaImage[];
 }
 
+export interface CardCategoryRef {
+  id: string;
+  name: string;
+}
+
 export interface Card {
   id: string;
   title: string;
   categoryId: string;
+  categoryIds: string[];
+  categories: CardCategoryRef[];
   regionId: string;
   regionName?: string;
   categoryName?: string;
@@ -62,7 +61,6 @@ export interface Category {
   name: string;
   regionId: string;
   cards: Card[];
-  mappedActorTags: ActorTag[];
 }
 
 export interface Region {

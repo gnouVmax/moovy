@@ -39,20 +39,15 @@ import { StoreService } from '../../services/store.service';
         }
       </div>
       <button id="add-region-btn" (click)="onAddRegion()"
-              class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 cursor-pointer"
-              style="background: rgba(255,42,95,0.08); border: 1px solid rgba(255,42,95,0.2); color: rgba(255,42,95,0.8); font-family: Outfit, sans-serif;"
-              onmouseenter="this.style.background='rgba(255,42,95,0.15)'; this.style.color='#ff2a5f';"
-              onmouseleave="this.style.background='rgba(255,42,95,0.08)'; this.style.color='rgba(255,42,95,0.8)';">
+              class="flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 cursor-pointer bg-[#ff2a5f]/10 border border-[#ff2a5f]/20 text-[#ff2a5f]/80 hover:bg-[#ff2a5f]/20 hover:text-[#ff2a5f]"
+              style="font-family: Outfit, sans-serif;">
         <app-icon name="plus" [size]="14"></app-icon>
         Thêm Vùng
       </button>
       @if (store.activeRegion(); as activeReg) {
         <button (click)="onRenameRegion(activeReg.id, activeReg.name, $event)"
                 title="Đổi tên vùng đang chọn"
-                class="w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
-                style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.5);"
-                onmouseenter="this.style.color='white'; this.style.borderColor='rgba(255,42,95,0.35)';"
-                onmouseleave="this.style.color='rgba(255,255,255,0.5)'; this.style.borderColor='rgba(255,255,255,0.08)';">
+                class="w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0 bg-white/[0.04] border border-white/[0.08] text-white/50 hover:text-white hover:border-[#ff2a5f]/40">
           <app-icon name="edit" [size]="14"></app-icon>
         </button>
       }

@@ -81,6 +81,10 @@ import { CommonModule } from '@angular/common';
           <line x1="11" x2="11" y1="8" y2="14"/>
           <line x1="8" x2="14" y1="11" y2="11"/>
         }
+        @case ('search') {
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.3-4.3"/>
+        }
         @case ('upload') {
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
           <polyline points="17 8 12 3 7 8"/>

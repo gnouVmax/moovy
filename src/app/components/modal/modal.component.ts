@@ -1,4 +1,4 @@
-import { Component, inject, signal, effect, HostListener } from '@angular/core';
+import { Component, inject, signal, effect, untracked, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { IconComponent } from '../../shared/icon.component';
@@ -11,7 +11,7 @@ import { StoreService } from '../../services/store.service';
   template: `
     @if (store.modal().type) {
       <div class="modal-backdrop" (click)="onBackdropClick()">
-        <div class="modal-content" style="max-height:90vh; overflow-y:auto;" (click)="$event.stopPropagation()">
+        <div class="modal-content" style="max-height:90vh; overflow-y:auto;" (click)="$event.stopPropagation()" (paste)="onModalPaste($event)">
 
           <!-- Confirm Delete -->
           @if (store.modal().type === 'confirm-delete') {
@@ -81,11 +81,18 @@ import { StoreService } from '../../services/store.service';
               </div>
 
               <div class="flex flex-col gap-1.5">
-                <label class="text-xs text-muted">Tên phim / series *</label>
+                <label class="text-xs text-muted">
+                  Tên phim / series <span style="opacity:0.6;">(để trống sẽ tự lấy theo Link phim)</span>
+                </label>
                 <input class="input-glass px-4 py-2.5 text-sm w-full"
-                       placeholder="Nhập tên phim..."
+                       placeholder="Nhập tên phim hoặc để trống nếu đã dán link..."
                        [(ngModel)]="inputValue"
                        (ngModelChange)="formError.set(null)" />
+                @if (!inputValue.trim() && autoTitleFromLink()) {
+                  <p class="text-[11px] px-1" style="color:rgba(192,132,252,0.9);">
+                    Tự động đặt tên: <strong class="text-white">{{ autoTitleFromLink() }}</strong>
+                  </p>
+                }
               </div>
               @if (formError()) {
                 <p class="text-xs px-3 py-2 rounded-lg" style="background:rgba(255,42,95,0.12); border:1px solid rgba(255,42,95,0.3); color:#ff6b8f;">{{ formError() }}</p>
@@ -96,11 +103,12 @@ import { StoreService } from '../../services/store.service';
                 <label class="text-xs text-muted">Link phim <span style="opacity:0.6;">(1 link duy nhất, tùy chọn)</span></label>
                 <input class="input-glass px-3.5 py-2 text-xs w-full"
                        placeholder="https://..."
-                       [(ngModel)]="cardFilmUrl" />
+                       [(ngModel)]="cardFilmUrl"
+                       (ngModelChange)="formError.set(null)" />
               </div>
 
               <!-- Single Film Poster Image (URL + File + Paste Ctrl+V) -->
-              <div class="flex flex-col gap-1.5" (paste)="onCardPosterPaste($event)">
+              <div class="flex flex-col gap-1.5">
                 <label class="text-xs text-muted flex items-center justify-between">
                   <span>Ảnh bìa phim <span style="opacity:0.6;">(URL, tải file hoặc Ctrl+V)</span></span>
                   @if (cardPosterUrl || cardPosterFile()) {
@@ -125,11 +133,12 @@ import { StoreService } from '../../services/store.service';
                 </div>
                 <input class="input-glass px-3.5 py-2 text-xs w-full"
                        placeholder="Hoặc dán URL ảnh bìa (https://...)"
-                       [(ngModel)]="cardPosterUrl" />
+                       [(ngModel)]="cardPosterUrl"
+                       (ngModelChange)="onCardPosterUrlChange($event)" />
               </div>
 
               @if (store.regions().length > 0) {
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="flex flex-col gap-3">
                   <div class="flex flex-col gap-1.5">
                     <label class="text-xs text-muted">Vùng</label>
                     <select class="input-glass px-3.5 py-2.5 text-sm w-full"
@@ -144,18 +153,91 @@ import { StoreService } from '../../services/store.service';
                     </select>
                   </div>
 
-                  <div class="flex flex-col gap-1.5">
-                    <label class="text-xs text-muted">Thể loại phim</label>
-                    <select class="input-glass px-3.5 py-2.5 text-sm w-full"
-                            style="background-color:#141016; color:white;"
-                            [(ngModel)]="selectedCategoryId"
-                            (ngModelChange)="formError.set(null)">
-                      @for (cat of categoriesForSelectedCardRegion(); track cat.id) {
-                        <option [value]="cat.id" style="background:#141016; color:white;">
-                          {{ cat.name }}
-                        </option>
+                  <div class="flex flex-col gap-2">
+                    <label class="text-xs text-muted flex items-center justify-between">
+                      <span>Thể loại phim * <span style="opacity:0.6;">(chọn nhiều hoặc thêm mới)</span></span>
+                      <span class="text-[11px]" style="color:rgba(255,107,143,0.9);">
+                        {{ selectedCardCategoryIds().length + pendingNewCategories().length }} đã chọn
+                      </span>
+                    </label>
+
+                    <!-- Selected category chips -->
+                    <div class="flex flex-wrap gap-1.5 min-h-[42px] max-h-28 overflow-y-auto p-2 rounded-xl items-center"
+                         style="background:rgba(255,255,255,0.025); border:1px solid rgba(255,255,255,0.06);">
+                      @if (selectedModalCategories().length === 0 && pendingNewCategories().length === 0) {
+                        <span class="text-xs px-1.5" style="color:rgba(255,255,255,0.25);">Chưa chọn thể loại nào</span>
                       }
-                    </select>
+                      @for (cat of selectedModalCategories(); track cat.id) {
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs text-white"
+                              style="background:linear-gradient(135deg,#ff2a5f,#9d00c4);">
+                          {{ cat.name }}
+                          <button type="button" (click)="toggleCardCategorySelection(cat.id)"
+                                  class="ml-0.5 cursor-pointer opacity-80 hover:opacity-100">×</button>
+                        </span>
+                      }
+                      @for (name of pendingNewCategories(); track name) {
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs text-white"
+                              style="background:linear-gradient(135deg,#ff2a5f,#9d00c4);">
+                          {{ name }}
+                          <button type="button" (click)="removePendingCategory(name)"
+                                  class="ml-0.5 cursor-pointer opacity-80 hover:opacity-100">×</button>
+                        </span>
+                      }
+                    </div>
+
+                    @if (unselectedModalCategories().length > 0) {
+                      <select class="input-glass px-3 py-2 text-xs w-full"
+                              style="background-color:#141016; color:rgba(255,255,255,0.85);"
+                              [ngModel]="categoryPickerValue"
+                              (ngModelChange)="onPickExistingCategory($event)">
+                        <option value="" style="background:#141016; color:rgba(255,255,255,0.5);">
+                          — Chọn thể loại phim có sẵn để thêm —
+                        </option>
+                        @for (cat of unselectedModalCategories(); track cat.id) {
+                          <option [value]="cat.id" style="background:#141016; color:white;">
+                            {{ cat.name }}
+                          </option>
+                        }
+                      </select>
+                    }
+
+                    <div class="relative">
+                      <div class="flex gap-2">
+                        <input class="input-glass px-3 py-2 text-xs flex-1"
+                               placeholder="Gõ thể loại phim để tìm hoặc thêm mới..."
+                               [(ngModel)]="newCategoryInline"
+                               (focus)="categorySuggestOpen.set(true)"
+                               (ngModelChange)="categorySuggestOpen.set(true); formError.set(null)"
+                               (keyup.enter)="addPendingCategory()" />
+                        <button type="button" (click)="addPendingCategory()"
+                                class="px-3 py-2 rounded-xl text-xs font-medium btn-ghost">
+                          + Thêm
+                        </button>
+                      </div>
+
+                      @if (categorySuggestOpen() && newCategoryInline.trim().length > 0) {
+                        <div class="mt-1 rounded-xl overflow-hidden max-h-40 overflow-y-auto"
+                             style="background:#161119; border:1px solid rgba(255,42,95,0.25); box-shadow:0 12px 30px rgba(0,0,0,0.6);">
+                          @for (cat of matchingCategorySuggestions(); track cat.id) {
+                            <button type="button"
+                                    (mousedown)="onPickExistingCategory(cat.id); newCategoryInline = ''; categorySuggestOpen.set(false)"
+                                    class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15">
+                              <span>{{ cat.name }}</span>
+                              <span class="text-[10px]" style="color:rgba(192,132,252,0.8);">Có sẵn · Chọn</span>
+                            </button>
+                          }
+                          @if (!hasExactCategoryMatch()) {
+                            <button type="button"
+                                    (mousedown)="addPendingCategory(); categorySuggestOpen.set(false)"
+                                    class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15"
+                                    style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);">
+                              <span>+ Tạo mới "{{ newCategoryInline.trim() }}"</span>
+                              <span class="text-[10px] opacity-70">Enter</span>
+                            </button>
+                          }
+                        </div>
+                      }
+                    </div>
                   </div>
                 </div>
               }
@@ -228,9 +310,7 @@ import { StoreService } from '../../services/store.service';
                       @for (actor of matchingActorSuggestions(); track actor.id) {
                         <button type="button"
                                 (mousedown)="onPickExistingActor(actor.id); newActorInline = ''; actorSuggestOpen.set(false)"
-                                class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer"
-                                onmouseenter="this.style.background='rgba(255,42,95,0.16)';"
-                                onmouseleave="this.style.background='transparent';">
+                                class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15">
                           <span>{{ actor.name }}</span>
                           <span class="text-[10px]" style="color:rgba(192,132,252,0.8);">Có sẵn · Chọn</span>
                         </button>
@@ -238,10 +318,8 @@ import { StoreService } from '../../services/store.service';
                       @if (!hasExactActorMatch()) {
                         <button type="button"
                                 (mousedown)="addPendingActor(); actorSuggestOpen.set(false)"
-                                class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer"
-                                style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);"
-                                onmouseenter="this.style.background='rgba(255,42,95,0.12)';"
-                                onmouseleave="this.style.background='transparent';">
+                                class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15"
+                                style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);">
                           <span>+ Tạo mới "{{ store.normalizeName(newActorInline) }}"</span>
                           <span class="text-[10px] opacity-70">Enter</span>
                         </button>
@@ -361,9 +439,7 @@ import { StoreService } from '../../services/store.service';
                       @for (tag of matchingTagSuggestions(); track tag.id) {
                         <button type="button"
                                 (mousedown)="onPickExistingTag(tag.id); newTagInline = ''; tagSuggestOpen.set(false)"
-                                class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer"
-                                onmouseenter="this.style.background='rgba(157,0,196,0.2)';"
-                                onmouseleave="this.style.background='transparent';">
+                                class="w-full text-left px-3 py-2 text-xs text-white flex items-center justify-between transition-colors cursor-pointer hover:bg-[#9d00c4]/20">
                           <span>{{ tag.name }}</span>
                           <span class="text-[10px]" style="color:rgba(192,132,252,0.8);">Có sẵn · Chọn</span>
                         </button>
@@ -371,10 +447,8 @@ import { StoreService } from '../../services/store.service';
                       @if (!hasExactTagMatch()) {
                         <button type="button"
                                 (mousedown)="addPendingTag(); tagSuggestOpen.set(false)"
-                                class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer"
-                                style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);"
-                                onmouseenter="this.style.background='rgba(255,42,95,0.12)';"
-                                onmouseleave="this.style.background='transparent';">
+                                class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15"
+                                style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);">
                           <span>+ Tạo mới "{{ store.normalizeName(newTagInline) }}"</span>
                           <span class="text-[10px] opacity-70">Enter</span>
                         </button>
@@ -384,7 +458,7 @@ import { StoreService } from '../../services/store.service';
                 </div>
               </div>
 
-              <div class="flex flex-col gap-1.5" (paste)="onActorAvatarPaste($event)">
+              <div class="flex flex-col gap-1.5">
                 <label class="text-xs text-muted flex items-center justify-between">
                   <span>Ảnh đại diện <span style="opacity:0.6;">(URL, tải file hoặc Ctrl+V)</span></span>
                   @if (actorAvatarUrl || actorFile()) {
@@ -437,7 +511,11 @@ export class ModalComponent {
 
   inputValue = '';
   selectedCardRegionId = '';
-  selectedCategoryId = '';
+  selectedCardCategoryIds = signal<string[]>([]);
+  pendingNewCategories = signal<string[]>([]);
+  newCategoryInline = '';
+  categoryPickerValue = '';
+  categorySuggestOpen = signal(false);
   cardPosterUrl = '';
   cardFilmUrl = '';
   cardPosterFile = signal<File | null>(null);
@@ -468,53 +546,61 @@ export class ModalComponent {
       const m = this.store.modal();
       if (!m.type) return;
 
-      this.formError.set(null);
+      untracked(() => {
+        this.formError.set(null);
 
-      this.inputValue = m.initialValue ?? '';
-      this.newActorInline = '';
-      this.pendingNewActors.set([]);
-      this.newTagInline = '';
-      this.pendingNewTags.set([]);
-      this.actorFile.set(null);
-      this.clearPreviews();
+        this.inputValue = m.initialValue ?? '';
+        this.newCategoryInline = '';
+        this.pendingNewCategories.set([]);
+        this.categorySuggestOpen.set(false);
+        this.newActorInline = '';
+        this.pendingNewActors.set([]);
+        this.newTagInline = '';
+        this.pendingNewTags.set([]);
+        this.actorFile.set(null);
+        this.clearPreviews();
 
-      if (m.type === 'add-card') {
-        this.inputValue = '';
-        this.cardPosterUrl = '';
-        this.cardFilmUrl = '';
-        this.cardPosterFile.set(null);
-        this.cardPosterCleared = false;
-        this.selectedCardRegionId =
-          this.store.activeRegion()?.id ?? this.store.regions()[0]?.id ?? '';
-        const cats = this.categoriesForSelectedCardRegion();
-        this.selectedCategoryId =
-          this.store.activeCategory()?.id ??
-          this.store.selectedCategoryIds()[0] ??
-          cats[0]?.id ??
-          '';
-        this.selectedActorIds.set([]);
-      } else if (m.type === 'edit-card' && m.card) {
-        this.inputValue = m.card.title;
-        this.cardPosterUrl = m.card.images[0]?.url ?? '';
-        this.cardFilmUrl = m.card.links[0]?.href ?? '';
-        this.cardPosterFile.set(null);
-        this.cardPosterCleared = false;
-        this.selectedCardRegionId = m.card.regionId;
-        this.selectedCategoryId = m.card.categoryId;
-        this.selectedActorIds.set(m.card.actors.map((a) => a.id));
-      } else if (m.type === 'add-actor') {
-        this.actorName = '';
-        this.actorRegionId = this.store.activeRegion()?.id ?? this.store.regions()[0]?.id ?? '';
-        this.actorAvatarUrl = '';
-        this.actorNote = '';
-        this.selectedTagIds.set([]);
-      } else if (m.type === 'edit-actor' && m.actor) {
-        this.actorName = m.actor.name;
-        this.actorRegionId = m.actor.regionId ?? this.store.activeRegion()?.id ?? '';
-        this.actorAvatarUrl = m.actor.avatarUrl ?? '';
-        this.actorNote = m.actor.note ?? '';
-        this.selectedTagIds.set(m.actor.tags.map((t) => t.id));
-      }
+        if (m.type === 'add-card') {
+          this.inputValue = '';
+          this.cardPosterUrl = '';
+          this.cardFilmUrl = '';
+          this.cardPosterFile.set(null);
+          this.cardPosterCleared = false;
+          this.selectedCardRegionId =
+            this.store.activeRegion()?.id ?? this.store.regions()[0]?.id ?? '';
+          const cats = this.categoriesForSelectedCardRegion();
+          const preselected = this.store.selectedCategoryIds().filter((id) =>
+            cats.some((c) => c.id === id)
+          );
+          this.selectedCardCategoryIds.set(
+            preselected.length > 0 ? preselected : cats[0]?.id ? [cats[0].id] : []
+          );
+          this.selectedActorIds.set([]);
+        } else if (m.type === 'edit-card' && m.card) {
+          this.inputValue = m.card.title;
+          this.cardPosterUrl = m.card.images[0]?.url ?? '';
+          this.cardFilmUrl = m.card.links[0]?.href ?? '';
+          this.cardPosterFile.set(null);
+          this.cardPosterCleared = false;
+          this.selectedCardRegionId = m.card.regionId;
+          this.selectedCardCategoryIds.set(
+            m.card.categoryIds?.length ? [...m.card.categoryIds] : [m.card.categoryId]
+          );
+          this.selectedActorIds.set(m.card.actors.map((a) => a.id));
+        } else if (m.type === 'add-actor') {
+          this.actorName = '';
+          this.actorRegionId = this.store.activeRegion()?.id ?? this.store.regions()[0]?.id ?? '';
+          this.actorAvatarUrl = '';
+          this.actorNote = '';
+          this.selectedTagIds.set([]);
+        } else if (m.type === 'edit-actor' && m.actor) {
+          this.actorName = m.actor.name;
+          this.actorRegionId = m.actor.regionId ?? this.store.activeRegion()?.id ?? '';
+          this.actorAvatarUrl = m.actor.avatarUrl ?? '';
+          this.actorNote = m.actor.note ?? '';
+          this.selectedTagIds.set(m.actor.tags.map((t) => t.id));
+        }
+      });
     });
   }
 
@@ -539,7 +625,82 @@ export class ModalComponent {
   onCardRegionChange(regionId: string) {
     this.selectedCardRegionId = regionId;
     const cats = this.categoriesForSelectedCardRegion();
-    this.selectedCategoryId = cats[0]?.id ?? '';
+    this.selectedCardCategoryIds.set(cats[0]?.id ? [cats[0].id] : []);
+    this.pendingNewCategories.set([]);
+    this.newCategoryInline = '';
+    this.formError.set(null);
+  }
+
+  selectedModalCategories() {
+    const selectedSet = new Set(this.selectedCardCategoryIds());
+    return this.categoriesForSelectedCardRegion().filter((c) => selectedSet.has(c.id));
+  }
+
+  unselectedModalCategories() {
+    const selectedSet = new Set(this.selectedCardCategoryIds());
+    return this.categoriesForSelectedCardRegion().filter((c) => !selectedSet.has(c.id));
+  }
+
+  onPickExistingCategory(catId: string) {
+    if (catId && !this.isCardCategorySelected(catId)) {
+      this.selectedCardCategoryIds.update((l) => [...l, catId]);
+    }
+    this.categoryPickerValue = '';
+    this.formError.set(null);
+  }
+
+  matchingCategorySuggestions() {
+    const q = this.newCategoryInline.trim().toLocaleLowerCase('vi-VN');
+    if (!q) return [];
+    return this.unselectedModalCategories().filter((c) =>
+      c.name.toLocaleLowerCase('vi-VN').includes(q)
+    );
+  }
+
+  hasExactCategoryMatch(): boolean {
+    const q = this.newCategoryInline.trim().toLocaleLowerCase('vi-VN');
+    if (!q) return true;
+    return (
+      this.categoriesForSelectedCardRegion().some(
+        (c) => c.name.trim().toLocaleLowerCase('vi-VN') === q
+      ) ||
+      this.pendingNewCategories().some((n) => n.trim().toLocaleLowerCase('vi-VN') === q)
+    );
+  }
+
+  addPendingCategory() {
+    const name = this.newCategoryInline.trim().replace(/\s+/g, ' ');
+    if (!name) return;
+    const norm = name.toLocaleLowerCase('vi-VN');
+    const existing = this.categoriesForSelectedCardRegion().find(
+      (c) => c.name.trim().toLocaleLowerCase('vi-VN') === norm
+    );
+    if (existing) {
+      if (!this.isCardCategorySelected(existing.id)) {
+        this.selectedCardCategoryIds.update((l) => [...l, existing.id]);
+      }
+    } else if (
+      !this.pendingNewCategories().some((n) => n.trim().toLocaleLowerCase('vi-VN') === norm)
+    ) {
+      this.pendingNewCategories.update((l) => [...l, name]);
+    }
+    this.newCategoryInline = '';
+    this.categorySuggestOpen.set(false);
+    this.formError.set(null);
+  }
+
+  removePendingCategory(name: string) {
+    this.pendingNewCategories.update((l) => l.filter((n) => n !== name));
+  }
+
+  isCardCategorySelected(catId: string): boolean {
+    return this.selectedCardCategoryIds().includes(catId);
+  }
+
+  toggleCardCategorySelection(catId: string) {
+    this.selectedCardCategoryIds.update((list) =>
+      list.includes(catId) ? list.filter((id) => id !== catId) : [...list, catId]
+    );
     this.formError.set(null);
   }
 
@@ -707,16 +868,33 @@ export class ModalComponent {
     this.actorAvatarPreviewUrl.set(null);
   }
 
+  onModalPaste(e: ClipboardEvent) {
+    const type = this.store.modal().type;
+    if (type === 'add-card' || type === 'edit-card') {
+      const file = this.extractPastedImage(e);
+      if (file) this.setCardPosterFile(file);
+    } else if (type === 'add-actor' || type === 'edit-actor') {
+      const file = this.extractPastedImage(e);
+      if (file) this.setActorAvatarFile(file);
+    }
+  }
+
   onCardPosterSelected(e: Event) {
     const input = e.target as HTMLInputElement;
     if (input.files && input.files[0]) {
       this.setCardPosterFile(input.files[0]);
+      input.value = '';
     }
   }
 
-  onCardPosterPaste(e: ClipboardEvent) {
-    const file = this.extractPastedImage(e);
-    if (file) this.setCardPosterFile(file);
+  onCardPosterUrlChange(val: string) {
+    if (val.trim()) {
+      const prev = this.cardPosterPreviewUrl();
+      if (prev) URL.revokeObjectURL(prev);
+      this.cardPosterPreviewUrl.set(null);
+      this.cardPosterFile.set(null);
+      this.cardPosterCleared = false;
+    }
   }
 
   private setCardPosterFile(file: File) {
@@ -740,12 +918,8 @@ export class ModalComponent {
     const input = e.target as HTMLInputElement;
     if (input.files && input.files[0]) {
       this.setActorAvatarFile(input.files[0]);
+      input.value = '';
     }
-  }
-
-  onActorAvatarPaste(e: ClipboardEvent) {
-    const file = this.extractPastedImage(e);
-    if (file) this.setActorAvatarFile(file);
   }
 
   private setActorAvatarFile(file: File) {
@@ -805,26 +979,35 @@ export class ModalComponent {
     this.close();
   }
 
+  autoTitleFromLink(): string {
+    return this.store.deriveTitleFromUrl(this.cardFilmUrl);
+  }
+
   submitCard() {
-    const clean = this.inputValue.trim();
-    if (!clean) return;
+    const clean = this.inputValue.trim() || this.store.deriveTitleFromUrl(this.cardFilmUrl);
+    if (!clean) {
+      this.formError.set('Vui lòng nhập tên phim hoặc dán link phim để tự nhận diện tên.');
+      return;
+    }
     const norm = clean.toLowerCase();
     const m = this.store.modal();
-    const targetCatId =
-      this.selectedCategoryId ||
-      m.card?.categoryId ||
-      this.store.activeCategory()?.id ||
-      this.store.activeRegion()?.categories[0]?.id ||
-      '';
+    if (this.newCategoryInline.trim()) this.addPendingCategory();
+    const targetCatIds = this.selectedCardCategoryIds();
+    const pendingCats = this.pendingNewCategories();
+
+    if (targetCatIds.length === 0 && pendingCats.length === 0) {
+      this.formError.set('Vui lòng chọn hoặc nhập ít nhất 1 thể loại phim.');
+      return;
+    }
 
     const dup = this.store.allCards().some(
       (c) =>
-        c.categoryId === targetCatId &&
+        c.regionId === this.selectedCardRegionId &&
         c.title.trim().toLowerCase() === norm &&
         c.id !== m.card?.id
     );
     if (dup) {
-      this.formError.set(`Phim "${clean}" đã tồn tại trong thể loại này.`);
+      this.formError.set(`Phim "${clean}" đã tồn tại trong vùng này.`);
       return;
     }
 
@@ -832,17 +1015,21 @@ export class ModalComponent {
     if (m.type === 'add-card') {
       this.store.addCard(
         clean,
-        targetCatId,
+        targetCatIds,
         this.selectedActorIds(),
         this.pendingNewActors(),
         this.cardPosterUrl || null,
         this.cardPosterFile(),
-        this.cardFilmUrl || null
+        this.cardFilmUrl || null,
+        pendingCats,
+        this.selectedCardRegionId
       );
     } else if (m.type === 'edit-card' && m.card) {
       this.store.updateCard(m.card.id, {
         title: clean,
-        categoryId: targetCatId,
+        regionId: this.selectedCardRegionId,
+        categoryIds: targetCatIds,
+        newCategoryNames: pendingCats,
         actorIds: this.selectedActorIds(),
         newActorNames: this.pendingNewActors(),
         posterUrl: this.cardPosterUrl,
@@ -888,9 +1075,12 @@ export class ModalComponent {
 
   close() {
     this.inputValue = '';
+    this.newCategoryInline = '';
     this.newActorInline = '';
     this.newTagInline = '';
+    this.cardPosterFile.set(null);
     this.actorFile.set(null);
+    this.clearPreviews();
     this.formError.set(null);
     this.store.closeModal();
   }

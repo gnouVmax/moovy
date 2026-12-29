@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { IconComponent } from '../../shared/icon.component';
 import { StoreService } from '../../services/store.service';
 import { AuthService } from '../../services/auth.service';
@@ -16,6 +17,7 @@ import { ModalComponent } from '../modal/modal.component';
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     IconComponent,
     FilterTabsComponent,
     CategoryTabsComponent,
@@ -83,10 +85,7 @@ import { ModalComponent } from '../modal/modal.component';
 
             <button (click)="auth.signOut()"
                     title="Đăng xuất"
-                    class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer"
-                    style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); color:rgba(255,255,255,0.65);"
-                    onmouseenter="this.style.background='rgba(255,42,95,0.15)'; this.style.borderColor='rgba(255,42,95,0.35)'; this.style.color='#ff2a5f';"
-                    onmouseleave="this.style.background='rgba(255,255,255,0.05)'; this.style.borderColor='rgba(255,255,255,0.1)'; this.style.color='rgba(255,255,255,0.65)';">
+                    class="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-200 cursor-pointer bg-white/5 border border-white/10 text-white/65 hover:bg-[#ff2a5f]/15 hover:border-[#ff2a5f]/35 hover:text-[#ff2a5f]">
               <app-icon name="log-out" [size]="13"></app-icon>
               <span class="hidden sm:inline">Đăng xuất</span>
             </button>
@@ -137,7 +136,27 @@ import { ModalComponent } from '../modal/modal.component';
           </div>
         }
 
-        @if (!store.loading() && store.regions().length === 0) {
+        @if (store.loading()) {
+          <div class="flex flex-col gap-5 py-4">
+            <div class="flex items-center gap-3">
+              <div class="h-9 w-48 rounded-full animate-pulse" style="background:rgba(255,255,255,0.06);"></div>
+              <div class="h-9 flex-1 max-w-xs rounded-full animate-pulse" style="background:rgba(255,255,255,0.04);"></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              @for (s of [1, 2, 3, 4]; track s) {
+                <div class="glass-card p-4 flex flex-col gap-3 animate-pulse">
+                  <div class="w-full h-36 rounded-xl" style="background:rgba(255,255,255,0.05);"></div>
+                  <div class="h-4 w-2/3 rounded" style="background:rgba(255,255,255,0.07);"></div>
+                  <div class="h-3 w-1/3 rounded" style="background:rgba(255,255,255,0.04);"></div>
+                  <div class="flex gap-2 pt-2">
+                    <div class="h-8 flex-1 rounded-xl" style="background:rgba(255,255,255,0.05);"></div>
+                    <div class="h-8 flex-1 rounded-xl" style="background:rgba(255,255,255,0.05);"></div>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        } @else if (store.regions().length === 0) {
           <div class="glass-card p-10 flex flex-col items-center justify-center text-center gap-4"
                style="border:1px dashed rgba(255,42,95,0.25);">
             <div class="w-14 h-14 rounded-2xl flex items-center justify-center"
@@ -162,8 +181,8 @@ import { ModalComponent } from '../modal/modal.component';
             </div>
           </div>
         } @else {
-          <!-- Unified Region Sub-bar: Phim | Diễn viên + Count -->
-          <div class="flex items-center justify-between gap-4 flex-wrap">
+          <!-- Unified Region Sub-bar: Phim | Diễn viên + Count + Quick Search -->
+          <div class="flex items-center justify-between gap-3 flex-wrap">
             <div class="flex items-center gap-3">
               <div class="flex items-center gap-1 p-1 rounded-full"
                    style="background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08);">
@@ -185,13 +204,35 @@ import { ModalComponent } from '../modal/modal.component';
                 </button>
               </div>
 
-              <span class="text-xs text-muted">
+              <span class="text-xs text-muted whitespace-nowrap">
                 @if (store.activeTab() === 'films') {
                   {{ store.filteredActiveCards().length }} phim
                 } @else {
                   {{ store.filteredRegionActors().length }} diễn viên
                 }
               </span>
+            </div>
+
+            <!-- Quick Search Input -->
+            <div class="relative w-full sm:w-72 md:w-80">
+              <app-icon name="search" [size]="14"
+                        class="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                        style="color:rgba(255,255,255,0.35);"></app-icon>
+              <input
+                type="text"
+                [ngModel]="store.searchQuery()"
+                (ngModelChange)="store.setSearchQuery($event)"
+                [placeholder]="store.activeTab() === 'films'
+                  ? 'Tìm tên phim, diễn viên, ghi chú...'
+                  : 'Tìm tên diễn viên, tag, ghi chú...'"
+                class="input-glass w-full pl-9 pr-8 py-2 text-xs rounded-full" />
+              @if (store.searchQuery()) {
+                <button (click)="store.clearSearch()"
+                        title="Xóa từ khóa tìm kiếm"
+                        class="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-white/45 hover:text-white hover:bg-white/10 transition-colors cursor-pointer">
+                  <app-icon name="x" [size]="12"></app-icon>
+                </button>
+              }
             </div>
           </div>
 
@@ -202,19 +243,9 @@ import { ModalComponent } from '../modal/modal.component';
             <app-actors-view></app-actors-view>
           }
         }
-
-        @if (store.activeMedia()) {
-          <div id="media-panel-anchor" class="scroll-mt-24">
-            <div class="flex items-center gap-2 mb-3">
-              <div class="flex-1 h-px" style="background:linear-gradient(90deg,rgba(255,42,95,0.3),transparent);"></div>
-              <span class="text-xs text-muted tracking-widest uppercase px-2">Media</span>
-              <div class="flex-1 h-px" style="background:linear-gradient(270deg,rgba(157,0,196,0.3),transparent);"></div>
-            </div>
-            <app-media-panel></app-media-panel>
-          </div>
-        }
       </main>
 
+      <app-media-panel></app-media-panel>
       <app-lightbox></app-lightbox>
       <app-modal></app-modal>
     </div>

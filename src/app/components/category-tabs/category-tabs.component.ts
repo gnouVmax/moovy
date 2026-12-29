@@ -50,10 +50,7 @@ import { Category } from '../../models/media.models';
           </div>
 
           <button id="add-category-btn" (click)="onAddCategory()"
-                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer"
-                  style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.45);"
-                  onmouseenter="this.style.color='rgba(255,255,255,0.85)'; this.style.borderColor='rgba(255,42,95,0.3)';"
-                  onmouseleave="this.style.color='rgba(255,255,255,0.45)'; this.style.borderColor='rgba(255,255,255,0.08)';">
+                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all duration-300 cursor-pointer bg-white/[0.04] border border-white/[0.08] text-white/45 hover:text-white/90 hover:border-[#ff2a5f]/35">
             <app-icon name="plus" [size]="12"></app-icon>
             Thêm Thể Loại
           </button>
@@ -61,10 +58,7 @@ import { Category } from '../../models/media.models';
           @if (store.activeCategory(); as activeCat) {
             <button (click)="onEditCategory(activeCat, $event)"
                     title="Đổi tên thể loại đang chọn"
-                    class="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0"
-                    style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.5);"
-                    onmouseenter="this.style.color='white'; this.style.borderColor='rgba(255,255,255,0.2)';"
-                    onmouseleave="this.style.color='rgba(255,255,255,0.5)'; this.style.borderColor='rgba(255,255,255,0.08)';">
+                    class="w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer flex-shrink-0 bg-white/[0.04] border border-white/[0.08] text-white/50 hover:text-white hover:border-white/25">
               <app-icon name="edit" [size]="13"></app-icon>
             </button>
           }
@@ -72,9 +66,9 @@ import { Category } from '../../models/media.models';
       </div>
 
       <!-- Row 2: Multi-select Actor Tags (auto-linked via actors in films) -->
-      @if (store.actorTags().length > 0) {
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-[11px] text-muted mr-1">Lọc theo thể loại diễn viên:</span>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <span class="text-[11px] text-muted mr-1">Lọc theo thể loại diễn viên:</span>
+        @if (store.actorTags().length > 0) {
           <button (click)="store.clearFilmActorTagFilter()"
                   class="px-2.5 py-1 rounded-full text-[11px] font-medium transition-all duration-150 cursor-pointer"
                   [style]="store.selectedFilmActorTagIds().length === 0
@@ -93,8 +87,13 @@ import { Category } from '../../models/media.models';
               {{ tag.name }}
             </button>
           }
-        </div>
-      }
+        } @else {
+          <button (click)="onAddActorTag()"
+                  class="px-2.5 py-1 rounded-full text-[11px] font-medium transition-all duration-150 cursor-pointer bg-white/[0.04] border border-white/10 text-white/45 hover:text-white hover:border-[#9d00c4]/40">
+            + Thêm thể loại diễn viên
+          </button>
+        }
+      </div>
     </div>
   `,
 })
@@ -115,6 +114,10 @@ export class CategoryTabsComponent {
 
   onAddCategory() {
     this.store.openModal({ type: 'add-category', title: 'Thêm Thể Loại Phim' });
+  }
+
+  onAddActorTag() {
+    this.store.openModal({ type: 'add-actor-tag', title: 'Thêm Thể Loại Diễn Viên' });
   }
 
   onEditCategory(category: Category, e: Event) {
