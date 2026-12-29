@@ -231,7 +231,7 @@ import { StoreService } from '../../services/store.service';
                                     (mousedown)="addPendingCategory(); categorySuggestOpen.set(false)"
                                     class="w-full text-left px-3 py-2 text-xs flex items-center justify-between transition-colors cursor-pointer hover:bg-[#ff2a5f]/15"
                                     style="color:#ff6b8f; border-top:1px solid rgba(255,255,255,0.06);">
-                              <span>+ Tạo mới "{{ newCategoryInline.trim() }}"</span>
+                              <span>+ Tạo mới "{{ store.normalizeName(newCategoryInline) }}"</span>
                               <span class="text-[10px] opacity-70">Enter</span>
                             </button>
                           }
@@ -669,7 +669,7 @@ export class ModalComponent {
   }
 
   addPendingCategory() {
-    const name = this.newCategoryInline.trim().replace(/\s+/g, ' ');
+    const name = this.store.normalizeName(this.newCategoryInline);
     if (!name) return;
     const norm = name.toLocaleLowerCase('vi-VN');
     const existing = this.categoriesForSelectedCardRegion().find(

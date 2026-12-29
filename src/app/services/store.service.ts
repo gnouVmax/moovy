@@ -1275,7 +1275,7 @@ export class StoreService {
 
     const newRows: { id: string; name: string; regionId: string }[] = [];
     for (const raw of newCategoryNames) {
-      const clean = raw.trim().replace(/\s+/g, ' ');
+      const clean = this.normalizeName(raw);
       if (!clean || !targetRegionId) continue;
       const lower = clean.toLocaleLowerCase('vi-VN');
       const existing = existingByLower.get(lower);
@@ -1428,7 +1428,7 @@ export class StoreService {
   async addCategory(name: string) {
     const user = this.auth.user();
     const region = this.activeRegion();
-    const clean = name.trim();
+    const clean = this.normalizeName(name);
     if (!user || !region || !clean) return;
 
     const id = crypto.randomUUID();
@@ -1455,7 +1455,7 @@ export class StoreService {
   }
 
   async renameCategory(id: string, name: string) {
-    const clean = name.trim();
+    const clean = this.normalizeName(name);
     if (!clean) return;
 
     this.regions.update((regs) =>
