@@ -184,7 +184,7 @@ export class StoreService {
     const selectedCats = this.selectedCategoryIds();
     if (selectedCats.length === 0) return allRegionCards;
     return allRegionCards.filter((card) =>
-      card.categoryIds.some((cid) => selectedCats.includes(cid))
+      selectedCats.every((cid) => card.categoryIds.includes(cid))
     );
   });
 
@@ -259,7 +259,7 @@ export class StoreService {
     if (catIds.length > 0) {
       const cards = this.allCards();
       list = list.filter((a) =>
-        catIds.some((cid) =>
+        catIds.every((cid) =>
           cards.some((card) => card.categoryIds.includes(cid) && card.actors.some((ca) => ca.id === a.id))
         )
       );
