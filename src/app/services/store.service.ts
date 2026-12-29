@@ -128,6 +128,7 @@ export class StoreService {
   private readonly isLocalMode = isLocalTestMode();
   private readonly LOCAL_STORAGE_KEY = 'moovy_local_test_v1';
   private localHydrated = false;
+  private loadedUserId: string | null = null;
 
   // ── Core State ──────────────────────────────────────────────────────────────
   activeTab = signal<DashboardTab>('films');
@@ -305,8 +306,12 @@ export class StoreService {
     effect(() => {
       const user = this.auth.user();
       if (user) {
-        this.refreshData();
+        if (this.loadedUserId !== user.id) {
+          this.loadedUserId = user.id;
+          this.refreshData();
+        }
       } else {
+        this.loadedUserId = null;
         this.resetState();
       }
     });
@@ -329,6 +334,81 @@ export class StoreService {
         }
       });
     }
+  }
+
+  private async compressImageFile(file: File, maxDim = 1400, quality = 0.84): Promise<File> {
+    if (
+      file.type === 'image/svg+xml' ||
+      file.type === 'image/gif' ||
+      !file.type.startsWith('image/')
+    ) {
+      return file;
+    }
+
+    return new Promise<File>((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const ratio = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * ratio);
+            height = Math.round(height * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objectUrl);
+              if (blob && blob.size < file.size) {
+                const baseName = file.name.replace(/\.[^.]+$/, '') || 'image';
+                resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+              } else {
+                resolve(file);
+              }
+            },
+            'image/jpeg',
+            quality
+          );
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  }
+
+  private async uploadCompressedToStorage(
+    pathPrefix: string,
+    file: File
+  ): Promise<{ publicUrl: string; storagePath: string } | { error: string }> {
+    const readyFile = await this.compressImageFile(file);
+    const ext = readyFile.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const storagePath = `${pathPrefix}/${crypto.randomUUID()}.${ext}`;
+    const { error: uploadError } = await this.supabase.storage
+      .from(SUPABASE_CONFIG.storageBucket)
+      .upload(storagePath, readyFile, { cacheControl: '31536000', upsert: false });
+    if (uploadError) {
+      return { error: uploadError.message };
+    }
+    const publicUrl = this.supabase.storage
+      .from(SUPABASE_CONFIG.storageBucket)
+      .getPublicUrl(storagePath).data.publicUrl;
+    return { publicUrl, storagePath };
   }
 
   private fileToDataUrl(file: File): Promise<string> {
@@ -1433,24 +1513,15 @@ export class StoreService {
 
     const cardId = crypto.randomUUID();
     let finalPosterUrl = posterUrl?.trim() || null;
+    let tempPosterBlobUrl: string | null = null;
     let posterStoragePath: string | null = null;
 
     if (posterFile) {
       if (this.isLocalMode) {
         finalPosterUrl = await this.fileToDataUrl(posterFile);
       } else {
-        const ext = posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-        posterStoragePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(posterStoragePath, posterFile, { cacheControl: '3600', upsert: false });
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
-          return;
-        }
-        finalPosterUrl = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(posterStoragePath).data.publicUrl;
+        tempPosterBlobUrl = URL.createObjectURL(posterFile);
+        finalPosterUrl = tempPosterBlobUrl;
       }
     }
 
@@ -1497,7 +1568,7 @@ export class StoreService {
       }))
     );
 
-    // Background batched sync
+    // Background batched sync + compressed image upload in parallel
     if (this.isLocalMode) return;
     if (newCategories.length > 0) {
       const { error: catErr } = await this.supabase.from('film_categories').insert(
@@ -1510,6 +1581,10 @@ export class StoreService {
       );
       if (catErr) return this.handleSyncError('Không thể tạo thể loại phim mới', catErr);
     }
+
+    const uploadPromise = posterFile
+      ? this.uploadCompressedToStorage(`${user.id}/${cardId}`, posterFile)
+      : Promise.resolve(null);
 
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_cards').insert({
@@ -1533,9 +1608,46 @@ export class StoreService {
       );
     }
 
-    const results = await Promise.all(ops);
+    const [results, uploadRes] = await Promise.all([Promise.all(ops), uploadPromise]);
     const firstErr = results.find((r) => r.error)?.error;
-    if (firstErr) return this.handleSyncError('Không thể thêm phim', firstErr);
+    if (firstErr) {
+      if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+      return this.handleSyncError('Không thể thêm phim', firstErr);
+    }
+
+    let persistedPosterImg = posterImg;
+    if (uploadRes) {
+      if ('error' in uploadRes) {
+        if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+        this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadRes.error}`);
+        persistedPosterImg = null;
+      } else if (posterImg) {
+        persistedPosterImg = {
+          ...posterImg,
+          url: uploadRes.publicUrl,
+          storagePath: uploadRes.storagePath,
+        };
+        this.regions.update((regs) =>
+          regs.map((r) => ({
+            ...r,
+            categories: r.categories.map((c) => ({
+              ...c,
+              cards: c.cards.map((card) =>
+                card.id !== cardId
+                  ? card
+                  : {
+                      ...card,
+                      images: card.images.map((img) =>
+                        img.id === posterImg.id ? persistedPosterImg! : img
+                      ),
+                    }
+              ),
+            })),
+          }))
+        );
+        if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+      }
+    }
 
     const childOps: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_card_categories').insert(
@@ -1557,14 +1669,14 @@ export class StoreService {
         )
       );
     }
-    if (posterImg) {
+    if (persistedPosterImg) {
       childOps.push(
         this.supabase.from('film_card_images').insert({
-          id: posterImg.id,
+          id: persistedPosterImg.id,
           user_id: user.id,
           card_id: cardId,
-          url: posterImg.url,
-          storage_path: posterImg.storagePath ?? null,
+          url: persistedPosterImg.url,
+          storage_path: persistedPosterImg.storagePath ?? null,
         })
       );
     }
@@ -1597,6 +1709,7 @@ export class StoreService {
     let nextImages = existingCard.images;
     let posterChanged = false;
     let newPosterImg: MediaImage | null = null;
+    let tempPosterBlobUrl: string | null = null;
     const oldPosterPaths = existingCard.images
       .map((i) => i.storagePath)
       .filter((p): p is string => !!p);
@@ -1606,19 +1719,8 @@ export class StoreService {
         const url = await this.fileToDataUrl(payload.posterFile);
         newPosterImg = { id: crypto.randomUUID(), url, storagePath: null };
       } else {
-        const ext = payload.posterFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-        const storagePath = `${user.id}/${cardId}/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(storagePath, payload.posterFile, { cacheControl: '3600', upsert: false });
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadError.message}`);
-          return;
-        }
-        const url = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(storagePath).data.publicUrl;
-        newPosterImg = { id: crypto.randomUUID(), url, storagePath };
+        tempPosterBlobUrl = URL.createObjectURL(payload.posterFile);
+        newPosterImg = { id: crypto.randomUUID(), url: tempPosterBlobUrl, storagePath: null };
       }
       nextImages = [newPosterImg];
       posterChanged = true;
@@ -1752,9 +1854,50 @@ export class StoreService {
       );
     }
 
-    const results = await Promise.all(ops);
+    const uploadPromise = payload.posterFile
+      ? this.uploadCompressedToStorage(`${user.id}/${cardId}`, payload.posterFile)
+      : Promise.resolve(null);
+
+    const [results, uploadRes] = await Promise.all([Promise.all(ops), uploadPromise]);
     const firstErr = results.find((r) => r.error)?.error;
-    if (firstErr) return this.handleSyncError('Không thể cập nhật phim', firstErr);
+    if (firstErr) {
+      if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+      return this.handleSyncError('Không thể cập nhật phim', firstErr);
+    }
+
+    let persistedPosterImg = newPosterImg;
+    if (uploadRes) {
+      if ('error' in uploadRes) {
+        if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+        this.errorMessage.set(`Tải ảnh bìa thất bại: ${uploadRes.error}`);
+        persistedPosterImg = null;
+      } else if (newPosterImg) {
+        persistedPosterImg = {
+          ...newPosterImg,
+          url: uploadRes.publicUrl,
+          storagePath: uploadRes.storagePath,
+        };
+        this.regions.update((regs) =>
+          regs.map((r) => ({
+            ...r,
+            categories: r.categories.map((c) => ({
+              ...c,
+              cards: c.cards.map((card) =>
+                card.id !== cardId
+                  ? card
+                  : {
+                      ...card,
+                      images: card.images.map((img) =>
+                        img.id === newPosterImg!.id ? persistedPosterImg! : img
+                      ),
+                    }
+              ),
+            })),
+          }))
+        );
+        if (tempPosterBlobUrl) URL.revokeObjectURL(tempPosterBlobUrl);
+      }
+    }
 
     const childOps: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_card_categories').insert(
@@ -1776,14 +1919,14 @@ export class StoreService {
         )
       );
     }
-    if (posterChanged && newPosterImg) {
+    if (posterChanged && persistedPosterImg) {
       childOps.push(
         this.supabase.from('film_card_images').insert({
-          id: newPosterImg.id,
+          id: persistedPosterImg.id,
           user_id: user.id,
           card_id: cardId,
-          url: newPosterImg.url,
-          storage_path: newPosterImg.storagePath ?? null,
+          url: persistedPosterImg.url,
+          storage_path: persistedPosterImg.storagePath ?? null,
         })
       );
     }
@@ -1812,25 +1955,15 @@ export class StoreService {
     if (!user || !clean) return;
 
     let avatarUrl = payload.avatarUrl?.trim() || null;
+    let tempBlobUrl: string | null = null;
     let storagePath: string | null = null;
 
     if (payload.file) {
       if (this.isLocalMode) {
         avatarUrl = await this.fileToDataUrl(payload.file);
       } else {
-        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
-        storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
-
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-          return;
-        }
-        avatarUrl = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(storagePath).data.publicUrl;
+        tempBlobUrl = URL.createObjectURL(payload.file);
+        avatarUrl = tempBlobUrl;
       }
     }
 
@@ -1857,6 +1990,22 @@ export class StoreService {
       [...list, newActor].sort((a, b) => a.name.localeCompare(b.name, 'vi'))
     );
     if (this.isLocalMode) return;
+
+    if (payload.file) {
+      const uploadRes = await this.uploadCompressedToStorage(`${user.id}/actors`, payload.file);
+      if ('error' in uploadRes) {
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadRes.error}`);
+        avatarUrl = null;
+      } else {
+        avatarUrl = uploadRes.publicUrl;
+        storagePath = uploadRes.storagePath;
+        this.actors.update((list) =>
+          list.map((a) => (a.id === actorId ? { ...a, avatarUrl, storagePath } : a))
+        );
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+      }
+    }
 
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase.from('film_actors').insert({
@@ -1900,36 +2049,22 @@ export class StoreService {
 
     const existing = this.actors().find((a) => a.id === actorId);
     let avatarUrl = payload.avatarUrl?.trim() || null;
+    let tempBlobUrl: string | null = null;
     let storagePath = existing?.storagePath ?? null;
+    const oldStoragePath = existing?.storagePath ?? null;
+    let removeOldStorage = false;
 
     if (payload.file) {
       if (this.isLocalMode) {
         avatarUrl = await this.fileToDataUrl(payload.file);
         storagePath = null;
       } else {
-        if (existing?.storagePath) {
-          this.supabase.storage
-            .from(SUPABASE_CONFIG.storageBucket)
-            .remove([existing.storagePath]);
-        }
-        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'jpg';
-        storagePath = `${user.id}/actors/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
-
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-          return;
-        }
-        avatarUrl = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(storagePath).data.publicUrl;
+        tempBlobUrl = URL.createObjectURL(payload.file);
+        avatarUrl = tempBlobUrl;
+        if (oldStoragePath) removeOldStorage = true;
       }
-    } else if (avatarUrl !== existing?.avatarUrl && existing?.storagePath) {
-      this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .remove([existing.storagePath]);
+    } else if (avatarUrl !== existing?.avatarUrl && oldStoragePath) {
+      removeOldStorage = true;
       storagePath = null;
     }
 
@@ -1969,6 +2104,35 @@ export class StoreService {
     );
 
     if (this.isLocalMode) return;
+    if (removeOldStorage && oldStoragePath) {
+      this.supabase.storage.from(SUPABASE_CONFIG.storageBucket).remove([oldStoragePath]);
+    }
+    if (payload.file) {
+      const uploadRes = await this.uploadCompressedToStorage(`${user.id}/actors`, payload.file);
+      if ('error' in uploadRes) {
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadRes.error}`);
+        return;
+      }
+      avatarUrl = uploadRes.publicUrl;
+      storagePath = uploadRes.storagePath;
+      const syncedActor: Actor = { ...updatedActor, avatarUrl, storagePath };
+      this.actors.update((list) => list.map((a) => (a.id === actorId ? syncedActor : a)));
+      this.regions.update((regs) =>
+        regs.map((r) => ({
+          ...r,
+          categories: r.categories.map((c) => ({
+            ...c,
+            cards: c.cards.map((card) => ({
+              ...card,
+              actors: card.actors.map((a) => (a.id === actorId ? syncedActor : a)),
+            })),
+          })),
+        }))
+      );
+      if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+    }
+
     const ops: PromiseLike<{ error: any }>[] = [
       this.supabase
         .from('film_actors')
@@ -2074,29 +2238,18 @@ export class StoreService {
     const user = this.auth.user();
     if (!user) return;
 
+    const id = crypto.randomUUID();
     let publicUrl = '';
+    let tempBlobUrl: string | null = null;
     let storagePath: string | null = null;
+
     if (this.isLocalMode) {
       publicUrl = await this.fileToDataUrl(file);
     } else {
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      storagePath = `${user.id}/actors/${actorId}/${crypto.randomUUID()}.${ext}`;
-
-      const { error: uploadError } = await this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .upload(storagePath, file, { cacheControl: '3600', upsert: false });
-
-      if (uploadError) {
-        this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadError.message}`);
-        return;
-      }
-
-      publicUrl = this.supabase.storage
-        .from(SUPABASE_CONFIG.storageBucket)
-        .getPublicUrl(storagePath).data.publicUrl;
+      tempBlobUrl = URL.createObjectURL(file);
+      publicUrl = tempBlobUrl;
     }
 
-    const id = crypto.randomUUID();
     const img: MediaImage = {
       id,
       url: publicUrl,
@@ -2104,11 +2257,39 @@ export class StoreService {
       caption: caption?.trim() || undefined,
     };
 
+    // Optimistic UI update (0ms!)
     this.actors.update((list) =>
       list.map((a) => (a.id !== actorId ? a : { ...a, images: [...a.images, img] }))
     );
 
     if (this.isLocalMode) return;
+    const uploadRes = await this.uploadCompressedToStorage(`${user.id}/actors/${actorId}`, file);
+    if ('error' in uploadRes) {
+      if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+      this.actors.update((list) =>
+        list.map((a) =>
+          a.id !== actorId ? a : { ...a, images: a.images.filter((x) => x.id !== id) }
+        )
+      );
+      this.errorMessage.set(`Tải ảnh diễn viên thất bại: ${uploadRes.error}`);
+      return;
+    }
+    publicUrl = uploadRes.publicUrl;
+    storagePath = uploadRes.storagePath;
+    this.actors.update((list) =>
+      list.map((a) =>
+        a.id !== actorId
+          ? a
+          : {
+              ...a,
+              images: a.images.map((x) =>
+                x.id === id ? { ...x, url: publicUrl, storagePath } : x
+              ),
+            }
+      )
+    );
+    if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+
     const { error: dbError } = await this.supabase.from('film_actor_images').insert({
       id,
       user_id: user.id,
@@ -2131,6 +2312,7 @@ export class StoreService {
     const cleanTime = payload.timestampLabel.trim();
     const cleanNote = payload.note?.trim() || null;
     let finalImageUrl = payload.imageUrl?.trim() || null;
+    let tempBlobUrl: string | null = null;
     let storagePath: string | null = null;
 
     if (!cleanTime && !finalImageUrl && !payload.file && !cleanNote) return;
@@ -2139,19 +2321,8 @@ export class StoreService {
       if (this.isLocalMode) {
         finalImageUrl = await this.fileToDataUrl(payload.file);
       } else {
-        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'png';
-        storagePath = `${user.id}/${cardId}/moments/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
-
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadError.message}`);
-          return;
-        }
-        finalImageUrl = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(storagePath).data.publicUrl;
+        tempBlobUrl = URL.createObjectURL(payload.file);
+        finalImageUrl = tempBlobUrl;
       }
     }
 
@@ -2164,6 +2335,7 @@ export class StoreService {
       note: cleanNote,
     };
 
+    // Optimistic UI update (0ms!)
     this.regions.update((regs) =>
       regs.map((r) => ({
         ...r,
@@ -2177,6 +2349,40 @@ export class StoreService {
     );
 
     if (this.isLocalMode) return;
+    if (payload.file) {
+      const uploadRes = await this.uploadCompressedToStorage(
+        `${user.id}/${cardId}/moments`,
+        payload.file
+      );
+      if ('error' in uploadRes) {
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+        this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadRes.error}`);
+        finalImageUrl = null;
+      } else {
+        finalImageUrl = uploadRes.publicUrl;
+        storagePath = uploadRes.storagePath;
+        this.regions.update((regs) =>
+          regs.map((r) => ({
+            ...r,
+            categories: r.categories.map((c) => ({
+              ...c,
+              cards: c.cards.map((card) =>
+                card.id !== cardId
+                  ? card
+                  : {
+                      ...card,
+                      moments: card.moments.map((m) =>
+                        m.id === id ? { ...m, imageUrl: finalImageUrl, storagePath } : m
+                      ),
+                    }
+              ),
+            })),
+          }))
+        );
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+      }
+    }
+
     const { error } = await this.supabase.from('film_card_moments').insert({
       id,
       user_id: user.id,
@@ -2210,6 +2416,7 @@ export class StoreService {
     const cleanTime = payload.timestampLabel.trim();
     const cleanNote = payload.note?.trim() || null;
     let finalImageUrl: string | null = existing.imageUrl ?? null;
+    let tempBlobUrl: string | null = null;
     let storagePath: string | null = existing.storagePath ?? null;
     const oldStoragePath = existing.storagePath ?? null;
     let removeOldStorage = false;
@@ -2219,18 +2426,8 @@ export class StoreService {
         finalImageUrl = await this.fileToDataUrl(payload.file);
         storagePath = null;
       } else {
-        const ext = payload.file.name.split('.').pop()?.toLowerCase() || 'png';
-        storagePath = `${user.id}/${cardId}/moments/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .upload(storagePath, payload.file, { cacheControl: '3600', upsert: false });
-        if (uploadError) {
-          this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadError.message}`);
-          return;
-        }
-        finalImageUrl = this.supabase.storage
-          .from(SUPABASE_CONFIG.storageBucket)
-          .getPublicUrl(storagePath).data.publicUrl;
+        tempBlobUrl = URL.createObjectURL(payload.file);
+        finalImageUrl = tempBlobUrl;
         if (oldStoragePath) removeOldStorage = true;
       }
     } else if (payload.clearImage) {
@@ -2256,6 +2453,7 @@ export class StoreService {
       note: cleanNote,
     };
 
+    // Optimistic UI update (0ms!)
     this.regions.update((regs) =>
       regs.map((r) => ({
         ...r,
@@ -2274,6 +2472,39 @@ export class StoreService {
     if (removeOldStorage && oldStoragePath) {
       this.supabase.storage.from(SUPABASE_CONFIG.storageBucket).remove([oldStoragePath]);
     }
+    if (payload.file) {
+      const uploadRes = await this.uploadCompressedToStorage(
+        `${user.id}/${cardId}/moments`,
+        payload.file
+      );
+      if ('error' in uploadRes) {
+        if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+        this.errorMessage.set(`Tải ảnh khoảnh khắc thất bại: ${uploadRes.error}`);
+        return;
+      }
+      finalImageUrl = uploadRes.publicUrl;
+      storagePath = uploadRes.storagePath;
+      this.regions.update((regs) =>
+        regs.map((r) => ({
+          ...r,
+          categories: r.categories.map((c) => ({
+            ...c,
+            cards: c.cards.map((item) =>
+              item.id !== cardId
+                ? item
+                : {
+                    ...item,
+                    moments: item.moments.map((m) =>
+                      m.id === momentId ? { ...m, imageUrl: finalImageUrl, storagePath } : m
+                    ),
+                  }
+            ),
+          })),
+        }))
+      );
+      if (tempBlobUrl) URL.revokeObjectURL(tempBlobUrl);
+    }
+
     const { error } = await this.supabase
       .from('film_card_moments')
       .update({

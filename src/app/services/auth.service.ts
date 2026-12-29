@@ -38,16 +38,22 @@ export class AuthService {
     } as User;
   }
 
+  private setUserIfChanged(next: User | null) {
+    const prev = this.user();
+    if (prev?.id === next?.id && prev?.email === next?.email) return;
+    this.user.set(next);
+  }
+
   private async initSession() {
     try {
       const { data } = await this.supabase.auth.getSession();
-      this.user.set(data.session?.user ?? null);
+      this.setUserIfChanged(data.session?.user ?? null);
     } finally {
       this.loading.set(false);
     }
 
     this.supabase.auth.onAuthStateChange((_event, session) => {
-      this.user.set(session?.user ?? null);
+      this.setUserIfChanged(session?.user ?? null);
       this.loading.set(false);
     });
   }
